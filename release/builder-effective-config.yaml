@@ -1,0 +1,17 @@
+directories:
+  output: release
+  buildResources: build
+appId: com.vitro.launcher
+productName: Vitro
+files:
+  - filter:
+      - dist/**/*
+      - electron/**/*
+win:
+  target:
+    - portable
+    - dir
+  icon: src-tauri/icons/icon.ico
+portable:
+  artifactName: Vitro.exe
+electronVersion: 45.6.1

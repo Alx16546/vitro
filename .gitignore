@@ -1,0 +1,5 @@
+node_modules/
+release/win-unpacked/
+Vitro.zip
+src-tauri/target/
+*.tsbuildinfo

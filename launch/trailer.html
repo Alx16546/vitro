@@ -1,0 +1,1313 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vitro — Official Launch Trailer (Frutiger Aero Edition)</title>
+  <style>
+    :root {
+      --bg-start: #073b78;
+      --bg-mid: #117cc9;
+      --bg-end: #47c4f2;
+      --accent: #28d7ff;
+      --accent-2: #48f097;
+      --accent-glow: rgba(40, 215, 255, 0.54);
+      --glass-tint: rgba(8, 42, 86, 0.30);
+      --glass-border: rgba(255, 255, 255, 0.56);
+      --glass-shadow: rgba(3, 18, 42, 0.46);
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #04132a;
+      color: #ffffff;
+      font-family: "SF Pro Rounded", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient Frutiger Aero Backdrop */
+    #backdrop {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(145deg, var(--bg-start) 0%, var(--bg-mid) 52%, var(--bg-end) 100%);
+      transition: background 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 0;
+    }
+
+    #aero-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Cinematic vignette & subtle scanline gloss */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 45%, transparent 52%, rgba(2, 12, 28, 0.56) 100%);
+    }
+
+    /* 16:9 Stage */
+    #stage {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 36px 48px 92px;
+      transition: padding 0.4s ease;
+    }
+
+    body.cinema-mode #stage {
+      padding: 36px 48px;
+    }
+
+    .scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 6vw 88px;
+      opacity: 0;
+      transform: scale(0.96) translateY(18px);
+      pointer-events: none;
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.cinema-mode .scene {
+      padding-bottom: 40px;
+    }
+
+    .scene.active {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+      pointer-events: auto;
+    }
+
+    .scene.leaving {
+      opacity: 0;
+      transform: scale(1.03) translateY(-14px);
+    }
+
+    /* Vitro Glass Surface */
+    .glass-card {
+      position: relative;
+      border-radius: 22px;
+      background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.28) 0%,
+        var(--glass-tint) 38%,
+        rgba(18, 86, 150, 0.22) 80%,
+        rgba(255, 255, 255, 0.14) 100%
+      );
+      backdrop-filter: blur(20px) saturate(165%);
+      -webkit-backdrop-filter: blur(20px) saturate(165%);
+      border: 1.5px solid var(--glass-border);
+      box-shadow:
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.88),
+        inset 0 -1.5px 0 rgba(130, 234, 255, 0.42),
+        0 18px 46px var(--glass-shadow),
+        0 0 28px var(--accent-glow);
+      overflow: hidden;
+    }
+
+    .glass-card::before {
+      content: "";
+      position: absolute;
+      inset: 1px 1px auto 1px;
+      height: 46%;
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 55%, transparent 100%);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.48);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 6px 18px rgba(0, 14, 36, 0.35);
+      backdrop-filter: blur(10px);
+    }
+
+    .hero-title {
+      margin: 0;
+      font-size: clamp(40px, 5.4vw, 72px);
+      font-weight: 900;
+      letter-spacing: -0.025em;
+      line-height: 1.04;
+      text-align: center;
+      text-shadow:
+        0 2px 4px rgba(0, 12, 28, 0.55),
+        0 4px 22px var(--accent-glow),
+        0 10px 36px rgba(0, 12, 28, 0.55);
+    }
+
+    .hero-sub {
+      margin: 0;
+      font-size: clamp(16px, 2vw, 24px);
+      font-weight: 600;
+      opacity: 0.92;
+      text-align: center;
+      max-width: 760px;
+      text-shadow: 0 2px 10px rgba(0, 10, 26, 0.6);
+    }
+
+    /* Keyframes */
+    @keyframes ringExpand {
+      0% { transform: scale(0.7); opacity: 0.85; }
+      100% { transform: scale(2.25); opacity: 0; }
+    }
+
+    @keyframes logoFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-8px) scale(1.03); }
+    }
+
+    @keyframes sheenSweep {
+      0% { transform: translateX(-140%) skewX(-22deg); opacity: 0; }
+      35% { opacity: 0.8; }
+      100% { transform: translateX(240%) skewX(-22deg); opacity: 0; }
+    }
+
+    @keyframes eqBar {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1); }
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+
+    /* Scene 1: Intro */
+    .logo-stage {
+      position: relative;
+      width: 156px;
+      height: 156px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 26px;
+    }
+
+    .logo-ring {
+      position: absolute;
+      inset: -12px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(160, 245, 255, 0.72);
+      animation: ringExpand 2.2s ease-out infinite;
+    }
+
+    .logo-ring.delay {
+      border-color: rgba(72, 240, 151, 0.52);
+      animation-delay: 0.9s;
+    }
+
+    .logo-emblem {
+      position: relative;
+      width: 138px;
+      height: 138px;
+      border-radius: 36px;
+      padding: 14px;
+      overflow: hidden;
+      background: linear-gradient(180deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.14) 55%, rgba(40,215,255,0.28) 100%);
+      border: 2px solid rgba(255,255,255,0.85);
+      box-shadow: 0 0 44px var(--accent-glow), inset 0 2px 8px rgba(255,255,255,0.9);
+      animation: logoFloat 3.4s ease-in-out infinite;
+    }
+
+    .logo-emblem::after {
+      content: "";
+      position: absolute;
+      top: -15%;
+      left: 0;
+      width: 48%;
+      height: 130%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.7), transparent);
+      animation: sheenSweep 2.4s ease-in-out infinite;
+    }
+
+    /* Scene 2: Library shelf */
+    .shelf-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(140px, 190px));
+      gap: 18px;
+      margin-top: 28px;
+    }
+
+    .game-card {
+      aspect-ratio: 3 / 4;
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transform: translateY(28px) scale(0.92);
+      opacity: 0;
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+    }
+
+    .scene.active .game-card {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+    .scene.active .game-card:nth-child(2) { transition-delay: 0.12s; }
+    .scene.active .game-card:nth-child(3) { transition-delay: 0.24s; }
+    .scene.active .game-card:nth-child(4) { transition-delay: 0.36s; }
+
+    .game-card.featured {
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 6px var(--accent),
+        0 18px 42px var(--accent-glow);
+      transform: translateY(-6px) scale(1.04) !important;
+    }
+
+    /* Scene 3: Glass vs Flat + Themes */
+    .split-wrap {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+      width: min(880px, 92vw);
+      margin-top: 26px;
+    }
+
+    .panel-glass {
+      padding: 24px;
+    }
+
+    .panel-flat {
+      padding: 24px;
+      border-radius: 22px;
+      background: #124c88;
+      border: 2px solid rgba(255,255,255,0.22);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+    }
+
+    .theme-dots {
+      display: flex;
+      gap: 12px;
+      margin-top: 22px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .theme-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(255,255,255,0.14);
+      border: 1.5px solid rgba(255,255,255,0.38);
+      transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .theme-chip.active {
+      transform: scale(1.1);
+      border-color: #ffffff;
+      box-shadow: 0 0 20px var(--accent-glow);
+      background: rgba(255,255,255,0.28);
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid #fff;
+    }
+
+    /* Scene 4: Controls & Home Grid */
+    .home-mock {
+      width: min(820px, 90vw);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(2, 118px);
+      gap: 14px;
+      margin-top: 24px;
+    }
+
+    .widget-tile {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      transition: transform 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .widget-tile.span-2 { grid-column: span 2; }
+    .widget-tile.focus-ring {
+      box-shadow: 0 0 0 2.5px #fff, 0 0 0 5.5px var(--accent), 0 14px 34px var(--accent-glow);
+      transform: scale(1.03);
+    }
+
+    .ubar-mock {
+      margin-top: 20px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .ubar-item {
+      padding: 6px 12px;
+      border-radius: 999px;
+      opacity: 0.78;
+      transition: all 0.25s ease;
+    }
+
+    .ubar-item.active {
+      opacity: 1;
+      background: linear-gradient(180deg, rgba(255,255,255,0.36), var(--bg-mid));
+      border: 1px solid var(--accent);
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    /* Scene 5: RetroAchievements + Media */
+    .dual-showcase {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+      width: min(860px, 92vw);
+      margin-top: 26px;
+    }
+
+    .mastered-card {
+      padding: 22px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(255, 240, 170, 0.22), rgba(14, 36, 72, 0.56));
+      border: 2.5px solid #ffd54f;
+      box-shadow:
+        0 0 0 1px rgba(255, 236, 130, 0.85),
+        0 0 28px rgba(255, 200, 40, 0.55),
+        inset 0 1.5px 0 rgba(255, 250, 210, 0.92);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: floatSlow 3.6s ease-in-out infinite;
+    }
+
+    .eq-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 5px;
+      height: 36px;
+    }
+
+    .eq-bar {
+      width: 6px;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--accent-2), var(--accent));
+      transform-origin: bottom;
+      animation: eqBar 0.85s ease-in-out infinite;
+    }
+
+    /* Scene 6: Finale */
+    .cta-box {
+      margin-top: 26px;
+      padding: 18px 28px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 16px;
+      font-weight: 800;
+      background: linear-gradient(180deg, rgba(255,255,255,0.38) 0%, var(--bg-mid) 48%, var(--bg-start) 100%);
+      border: 1.5px solid var(--accent);
+      box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.9), 0 10px 36px var(--accent-glow);
+    }
+
+    /* Creator / Recording HUD */
+    #hud {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 20;
+      width: min(1040px, calc(100vw - 32px));
+      padding: 10px 14px;
+      border-radius: 20px;
+      background: rgba(5, 18, 40, 0.72);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    body.cinema-mode #hud {
+      opacity: 0;
+      transform: translate(-50%, 24px);
+      pointer-events: none;
+    }
+
+    body.cinema-mode.hud-peek #hud {
+      opacity: 0.94;
+      transform: translate(-50%, 0);
+      pointer-events: auto;
+    }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hud-btn {
+      border: 1px solid rgba(255,255,255,0.42);
+      background: linear-gradient(180deg, rgba(255,255,255,0.24), rgba(255,255,255,0.08));
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .hud-btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
+    .hud-btn.primary {
+      background: linear-gradient(180deg, rgba(255,255,255,0.34), var(--bg-mid));
+      border-color: var(--accent);
+    }
+    .hud-btn.recording {
+      background: rgba(255, 72, 102, 0.72);
+      border-color: #ff8ca0;
+    }
+
+    .timeline-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .scene-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.82);
+      cursor: pointer;
+    }
+
+    .scene-pill.active {
+      background: var(--accent);
+      color: #041d3a;
+      border-color: #ffffff;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.16);
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    #toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 30;
+      padding: 10px 16px;
+      border-radius: 14px;
+      background: rgba(5, 22, 48, 0.86);
+      border: 1px solid var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    #toast.show { opacity: 1; }
+
+    @media (max-width: 780px) {
+      .shelf-grid { grid-template-columns: repeat(2, 1fr); }
+      .split-wrap, .dual-showcase { grid-template-columns: 1fr; }
+      .home-mock { grid-template-columns: repeat(2, 1fr); grid-template-rows: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="backdrop"></div>
+  <canvas id="aero-canvas"></canvas>
+  <div class="vignette"></div>
+
+  <main id="stage">
+    <!-- Scene 1: Intro -->
+    <section class="scene active" data-scene="0">
+      <div class="logo-stage">
+        <span class="logo-ring"></span>
+        <span class="logo-ring delay"></span>
+        <div class="logo-emblem">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+            <defs>
+              <radialGradient id="vbg" cx="35%" cy="28%" r="72%">
+                <stop offset="0%" stop-color="#a8f5ff"/>
+                <stop offset="45%" stop-color="#1cb5e0"/>
+                <stop offset="100%" stop-color="#054a91"/>
+              </radialGradient>
+              <linearGradient id="vgloss" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+                <stop offset="55%" stop-color="#ffffff" stop-opacity="0.18"/>
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="vgrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="100%" stop-color="#d2f4ff"/>
+              </linearGradient>
+            </defs>
+            <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#vbg)"/>
+            <rect x="30" y="30" width="452" height="452" rx="110" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="6"/>
+            <ellipse cx="256" cy="148" rx="196" ry="104" fill="url(#vgloss)"/>
+            <circle cx="152" cy="368" r="24" fill="#ffffff" fill-opacity="0.22"/>
+            <circle cx="378" cy="336" r="14" fill="#ffffff" fill-opacity="0.28"/>
+            <path d="M142 158 L256 378 L370 158 L314 158 L256 284 L198 158 Z" fill="url(#vgrad)"/>
+          </svg>
+        </div>
+      </div>
+      <span class="pill" style="margin-bottom: 14px;" data-i18n="s1_badge">✨ Launcher Frutiger Aero para Windows</span>
+      <h1 class="hero-title">Vitro</h1>
+      <p class="hero-sub" style="margin-top: 12px;" data-i18n="s1_sub">
+        El futuro cristalino que recordabas, ahora para toda tu biblioteca de juegos.
+      </p>
+    </section>
+
+    <!-- Scene 2: Unified Library -->
+    <section class="scene" data-scene="1">
+      <span class="pill" style="margin-bottom: 12px;" data-i18n="s2_badge">🎮 Steam · Emulación · Juegos PC (.exe)</span>
+      <h2 class="hero-title" style="font-size: clamp(32px, 4.3vw, 54px);" data-i18n="s2_title">Toda tu colección, un solo cristal</h2>
+      <p class="hero-sub" style="margin-top: 10px;" data-i18n="s2_sub">
+        Detección automática de Steam, escaneo de ROMs con carátulas de Libretro en caché y seguimiento real de tiempo jugado.
+      </p>
+      <div class="shelf-grid">
+        <div class="glass-card game-card" style="background: linear-gradient(155deg, #1b9ce5, #0c4f8a);">
+          <span class="pill" style="font-size: 11px; padding: 3px 9px;">STEAM</span>
+          <div>
+            <div style="font-size: 16px; font-weight: 800;">PC &amp; Steam</div>
+            <div style="font-size: 11px; opacity: 0.85;" data-i18n="s2_c1">VDF / ACF automático</div>
+          </div>
+        </div>
+        <div class="glass-card game-card featured" style="background: linear-gradient(155deg, #27c9be, #054a91);">
+          <span class="pill" style="font-size: 11px; padding: 3px 9px;">PSP · 3DS</span>
+          <div>
+            <div style="font-size: 16px; font-weight: 800;">Libretro Boxart</div>
+            <div style="font-size: 11px; opacity: 0.9;" data-i18n="s2_c2">Carátulas en caché local</div>
+          </div>
+        </div>
+        <div class="glass-card game-card" style="background: linear-gradient(155deg, #28d79b, #0d6e4a);">
+          <span class="pill" style="font-size: 11px; padding: 3px 9px;">PS2 · GC</span>
+          <div>
+            <div style="font-size: 16px; font-weight: 800;">Presets Emulador</div>
+            <div style="font-size: 11px; opacity: 0.85;" data-i18n="s2_c3">Dolphin, PCSX2, RetroArch</div>
+          </div>
+        </div>
+        <div class="glass-card game-card" style="background: linear-gradient(155deg, #8a9aff, #132c59);">
+          <span class="pill" style="font-size: 11px; padding: 3px 9px;">STANDALONE</span>
+          <div>
+            <div style="font-size: 16px; font-weight: 800;">Indies &amp; .exe</div>
+            <div style="font-size: 11px; opacity: 0.85;" data-i18n="s2_c4">Media Stack + Notas</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 3: Glass vs Flat + Themes -->
+    <section class="scene" data-scene="2">
+      <span class="pill" style="margin-bottom: 12px;" data-i18n="s3_badge">🎨 Vitro Glass &amp; Flat UI · Temas en vivo</span>
+      <h2 class="hero-title" style="font-size: clamp(32px, 4.3vw, 54px);" data-i18n="s3_title">Brillo acuático o limpieza Flat en un clic</h2>
+      <div class="split-wrap">
+        <div class="glass-card panel-glass">
+          <div class="pill" style="margin-bottom: 10px;">✨ Vitro Glass</div>
+          <div style="font-size: 19px; font-weight: 800; margin-bottom: 6px;" data-i18n="s3_glass_t">Cristal líquido + Cáusticas</div>
+          <div style="font-size: 13px; opacity: 0.88; line-height: 1.45;" data-i18n="s3_glass_d">
+            Desenfoque translúcido, reflejos especulares, burbujas 60fps y ondas estilo XMB.
+          </div>
+        </div>
+        <div class="panel-flat">
+          <div class="pill" style="margin-bottom: 10px; background: #0b3564;">📐 Flat UI</div>
+          <div style="font-size: 19px; font-weight: 800; margin-bottom: 6px;" data-i18n="s3_flat_t">Modo Rendimiento Puro</div>
+          <div style="font-size: 13px; opacity: 0.88; line-height: 1.45;" data-i18n="s3_flat_d">
+            Superficies sólidas de alto contraste, cero blur y respuesta instantánea en cualquier equipo.
+          </div>
+        </div>
+      </div>
+      <div class="theme-dots" id="theme-dots">
+        <span class="theme-chip active" data-theme="aero-sky"><span class="swatch" style="background:#28d7ff;"></span>Aero Sky</span>
+        <span class="theme-chip" data-theme="eco-leaf"><span class="swatch" style="background:#4ef293;"></span>Eco Leaf</span>
+        <span class="theme-chip" data-theme="aurora-night"><span class="swatch" style="background:#3ef7c9;"></span>Aurora Night</span>
+        <span class="theme-chip" data-theme="sakura-glass"><span class="swatch" style="background:#ff8ec9;"></span>Sakura Glass</span>
+      </div>
+    </section>
+
+    <!-- Scene 4: Console Navigation & Home Panels -->
+    <section class="scene" data-scene="3">
+      <span class="pill" style="margin-bottom: 12px;" data-i18n="s4_badge">🕹️ Mando XInput + Teclado · Inspirado en PSP XMB &amp; 3DS</span>
+      <h2 class="hero-title" style="font-size: clamp(32px, 4.3vw, 54px);" data-i18n="s4_title">Diseñado para jugar desde el sofá o escritorio</h2>
+      <div class="home-mock">
+        <div class="glass-card widget-tile span-2 focus-ring">
+          <span class="pill" style="width:fit-content; font-size:11px; padding:3px 9px;" data-i18n="s4_w1">🕒 Recientes</span>
+          <div style="font-size: 16px;" data-i18n="s4_w1d">Salta directo a tu última partida</div>
+        </div>
+        <div class="glass-card widget-tile">
+          <span style="font-size: 24px;">🎲</span>
+          <div data-i18n="s4_w2">Favorito Aleatorio</div>
+        </div>
+        <div class="glass-card widget-tile">
+          <span style="font-size: 24px;">📌</span>
+          <div data-i18n="s4_w3">Colecciones Fijadas</div>
+        </div>
+        <div class="glass-card widget-tile">
+          <span style="font-size: 24px;">🌟</span>
+          <div data-i18n="s4_w4">5 Paneles 4×3</div>
+        </div>
+        <div class="glass-card widget-tile span-2">
+          <span class="pill" style="width:fit-content; font-size:11px; padding:3px 9px;">⚡ Ctrl+K · F1 · Start</span>
+          <div style="font-size: 15px;" data-i18n="s4_w5">Búsqueda rápida, menú de pausa y atajos globales</div>
+        </div>
+        <div class="glass-card widget-tile">
+          <span style="font-size: 24px;">💬</span>
+          <div>Ctrl+Shift+V</div>
+        </div>
+      </div>
+      <div class="glass-card ubar-mock" id="ubar-mock">
+        <span class="pill" style="font-size:11px; padding:3px 9px;">L / Q</span>
+        <span class="ubar-item" data-i18n="nav_home">Inicio</span>
+        <span class="ubar-item active" data-i18n="nav_lib">Biblioteca</span>
+        <span class="ubar-item" data-i18n="nav_ach">Logros</span>
+        <span class="ubar-item" data-i18n="nav_media">Multimedia</span>
+        <span class="ubar-item" data-i18n="nav_set">Ajustes</span>
+        <span class="pill" style="font-size:11px; padding:3px 9px;">R / E</span>
+      </div>
+    </section>
+
+    <!-- Scene 5: RetroAchievements & Local Media -->
+    <section class="scene" data-scene="4">
+      <span class="pill" style="margin-bottom: 12px;" data-i18n="s5_badge">🏆 RetroAchievements en vivo + Reproductor Multimedia</span>
+      <h2 class="hero-title" style="font-size: clamp(32px, 4.3vw, 54px);" data-i18n="s5_title">Maestría dorada y tu banda sonora local</h2>
+      <div class="dual-showcase">
+        <div class="mastered-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="pill" style="background: rgba(255,213,79,0.28); border-color:#ffd54f; color:#fff7d1;">🏆 MASTERED · HARDCORE</span>
+            <strong>100%</strong>
+          </div>
+          <div style="font-size: 20px; font-weight: 800;" data-i18n="s5_ra_t">Tarjetas con borde dorado real</div>
+          <div style="font-size: 13px; opacity: 0.9; line-height: 1.45;" data-i18n="s5_ra_d">
+            Notificaciones en vivo cada 5 minutos en la campana, filtros Hardcore y progreso detallado por juego.
+          </div>
+        </div>
+        <div class="glass-card" style="padding: 22px; display:flex; flex-direction:column; justify-content:space-between; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="pill">🎵 Media Player</span>
+            <div class="eq-wrap">
+              <span class="eq-bar" style="animation-delay:0s;"></span>
+              <span class="eq-bar" style="animation-delay:0.15s;"></span>
+              <span class="eq-bar" style="animation-delay:0.32s;"></span>
+              <span class="eq-bar" style="animation-delay:0.1s;"></span>
+              <span class="eq-bar" style="animation-delay:0.25s;"></span>
+            </div>
+          </div>
+          <div>
+            <div style="font-size: 20px; font-weight: 800;" data-i18n="s5_m_t">Música, Fotos y Vídeos locales</div>
+            <div style="font-size: 13px; opacity: 0.88; line-height: 1.45; margin-top: 6px;" data-i18n="s5_m_d">
+              Mini-reproductor MP3/WAV/OGG en la barra superior que se pausa automáticamente al abrir un juego.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 6: Finale / CTA -->
+    <section class="scene" data-scene="5">
+      <div class="logo-stage" style="width: 120px; height: 120px; margin-bottom: 18px;">
+        <span class="logo-ring"></span>
+        <div class="logo-emblem" style="width: 108px; height: 108px; border-radius: 28px; padding: 11px;">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+            <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#vbg)"/>
+            <rect x="30" y="30" width="452" height="452" rx="110" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="6"/>
+            <ellipse cx="256" cy="148" rx="196" ry="104" fill="url(#vgloss)"/>
+            <path d="M142 158 L256 378 L370 158 L314 158 L256 284 L198 158 Z" fill="url(#vgrad)"/>
+          </svg>
+        </div>
+      </div>
+      <h2 class="hero-title" data-i18n="s6_title">Vitro está listo para ti</h2>
+      <p class="hero-sub" style="margin-top: 12px;" data-i18n="s6_sub">
+        100% Gratis · Sin funciones de pago · Temas, música, widgets y emulación desbloqueados desde el primer día.
+      </p>
+      <div class="cta-box">
+        <span>💎</span>
+        <span data-i18n="s6_cta">Descarga Vitro para Windows · ES / EN</span>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+
+  <!-- Creator / Recording Controls -->
+  <footer id="hud">
+    <div class="progress-track" id="progress-track" title="Seek">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="hud-row">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button class="hud-btn primary" id="btn-play" type="button">⏸ Pausa</button>
+        <button class="hud-btn" id="btn-replay" type="button">↺ Reiniciar</button>
+        <span id="time-label" style="font-size:12px; opacity:0.85; font-variant-numeric:tabular-nums;">00:00 / 00:34</span>
+      </div>
+
+      <div class="timeline-pills" id="scene-pills">
+        <button class="scene-pill active" data-goto="0">1. Intro</button>
+        <button class="scene-pill" data-goto="1">2. Biblioteca</button>
+        <button class="scene-pill" data-goto="2">3. Glass / Temas</button>
+        <button class="scene-pill" data-goto="3">4. Controles</button>
+        <button class="scene-pill" data-goto="4">5. Logros / Media</button>
+        <button class="scene-pill" data-goto="5">6. Finale</button>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button class="hud-btn" id="btn-audio" type="button">🔇 Audio OFF</button>
+        <button class="hud-btn" id="btn-lang" type="button">🌐 ES</button>
+        <button class="hud-btn" id="btn-record" type="button">⏺ Grabar WebM</button>
+        <button class="hud-btn primary" id="btn-cinema" type="button">🎬 Modo Cine / OBS (F)</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // --- Localization ---
+    const I18N = {
+      es: {
+        s1_badge: "✨ Launcher Frutiger Aero para Windows",
+        s1_sub: "El futuro cristalino que recordabas, ahora para toda tu biblioteca de juegos.",
+        s2_badge: "🎮 Steam · Emulación · Juegos PC (.exe)",
+        s2_title: "Toda tu colección, un solo cristal",
+        s2_sub: "Detección automática de Steam, escaneo de ROMs con carátulas de Libretro en caché y seguimiento real de tiempo jugado.",
+        s2_c1: "VDF / ACF automático",
+        s2_c2: "Carátulas en caché local",
+        s2_c3: "Dolphin, PCSX2, RetroArch",
+        s2_c4: "Media Stack + Notas",
+        s3_badge: "🎨 Vitro Glass & Flat UI · Temas en vivo",
+        s3_title: "Brillo acuático o limpieza Flat en un clic",
+        s3_glass_t: "Cristal líquido + Cáusticas",
+        s3_glass_d: "Desenfoque translúcido, reflejos especulares, burbujas 60fps y ondas estilo XMB.",
+        s3_flat_t: "Modo Rendimiento Puro",
+        s3_flat_d: "Superficies sólidas de alto contraste, cero blur y respuesta instantánea en cualquier equipo.",
+        s4_badge: "🕹️ Mando XInput + Teclado · Inspirado en PSP XMB & 3DS",
+        s4_title: "Diseñado para jugar desde el sofá o escritorio",
+        s4_w1: "🕒 Recientes",
+        s4_w1d: "Salta directo a tu última partida",
+        s4_w2: "Favorito Aleatorio",
+        s4_w3: "Colecciones Fijadas",
+        s4_w4: "5 Paneles 4×3",
+        s4_w5: "Búsqueda rápida, menú de pausa y atajos globales",
+        nav_home: "Inicio",
+        nav_lib: "Biblioteca",
+        nav_ach: "Logros",
+        nav_media: "Multimedia",
+        nav_set: "Ajustes",
+        s5_badge: "🏆 RetroAchievements en vivo + Reproductor Multimedia",
+        s5_title: "Maestría dorada y tu banda sonora local",
+        s5_ra_t: "Tarjetas con borde dorado real",
+        s5_ra_d: "Notificaciones en vivo cada 5 minutos en la campana, filtros Hardcore y progreso detallado por juego.",
+        s5_m_t: "Música, Fotos y Vídeos locales",
+        s5_m_d: "Mini-reproductor MP3/WAV/OGG en la barra superior que se pausa automáticamente al abrir un juego.",
+        s6_title: "Vitro está listo para ti",
+        s6_sub: "100% Gratis · Sin funciones de pago · Temas, música, widgets y emulación desbloqueados desde el primer día.",
+        s6_cta: "Descarga Vitro para Windows · ES / EN"
+      },
+      en: {
+        s1_badge: "✨ Frutiger Aero Game Launcher for Windows",
+        s1_sub: "The crystal-clear future you remembered, now built for your entire game library.",
+        s2_badge: "🎮 Steam · Emulation · PC Games (.exe)",
+        s2_title: "Your whole collection in one crystal shell",
+        s2_sub: "Automatic Steam detection, recursive ROM scanning with cached Libretro boxart, and real playtime tracking.",
+        s2_c1: "Automatic VDF / ACF",
+        s2_c2: "Local boxart cache",
+        s2_c3: "Dolphin, PCSX2, RetroArch",
+        s2_c4: "Media Stack + Notes",
+        s3_badge: "🎨 Vitro Glass & Flat UI · Live Themes",
+        s3_title: "Aquatic glass gloss or crisp Flat UI in one click",
+        s3_glass_t: "Liquid Glass + Caustics",
+        s3_glass_d: "Translucent blur, specular highlights, 60fps crystal bubbles, and XMB-inspired ribbons.",
+        s3_flat_t: "Pure Performance Mode",
+        s3_flat_d: "High-contrast solid panels, zero backdrop blur, and instant responsiveness on any PC.",
+        s4_badge: "🕹️ XInput Gamepad + Keyboard · PSP XMB & 3DS Inspired",
+        s4_title: "Built for couch play and desktop alike",
+        s4_w1: "🕒 Recent",
+        s4_w1d: "Jump straight back into your last game",
+        s4_w2: "Random Favorite",
+        s4_w3: "Pinned Collections",
+        s4_w4: "5 Panels · 4×3 Grid",
+        s4_w5: "Quick search, pause menu & global shortcuts",
+        nav_home: "Home",
+        nav_lib: "Library",
+        nav_ach: "Achievements",
+        nav_media: "Media",
+        nav_set: "Settings",
+        s5_badge: "🏆 Live RetroAchievements + Local Media Player",
+        s5_title: "Gold Hardcore mastery and your local soundtrack",
+        s5_ra_t: "True gold-bordered mastery cards",
+        s5_ra_d: "Live 5-minute bell notifications, Hardcore filters, and detailed per-game achievement progress.",
+        s5_m_t: "Local Music, Photos & Videos",
+        s5_m_d: "Top-bar MP3/WAV/OGG mini-player that automatically pauses when you launch a game.",
+        s6_title: "Vitro is ready for launch",
+        s6_sub: "100% Free · Zero paywalls · Themes, music, widgets and emulation unlocked from day one.",
+        s6_cta: "Download Vitro for Windows · ES / EN"
+      }
+    };
+
+    let lang = "es";
+    function applyLang() {
+      const dict = I18N[lang];
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.getElementById("btn-lang").textContent = `🌐 ${lang.toUpperCase()}`;
+    }
+
+    // --- Themes matching src/data/themes.ts ---
+    const THEMES = {
+      "aero-sky": {
+        bgStart: "#073b78", bgMid: "#117cc9", bgEnd: "#47c4f2",
+        accent: "#28d7ff", accent2: "#48f097", glow: "rgba(40,215,255,0.54)",
+        r1: "rgba(165,240,255,0.30)", r2: "rgba(95,245,210,0.20)", sun: "rgba(195,248,255,0.88)"
+      },
+      "eco-leaf": {
+        bgStart: "#053324", bgMid: "#0d6e4a", bgEnd: "#38b873",
+        accent: "#4ef293", accent2: "#3fe3ff", glow: "rgba(78,242,147,0.48)",
+        r1: "rgba(165,255,200,0.28)", r2: "rgba(95,235,245,0.18)", sun: "rgba(185,255,218,0.86)"
+      },
+      "aurora-night": {
+        bgStart: "#070d1f", bgMid: "#132c59", bgEnd: "#159982",
+        accent: "#3ef7c9", accent2: "#8a9aff", glow: "rgba(62,247,201,0.48)",
+        r1: "rgba(95,255,210,0.24)", r2: "rgba(145,160,255,0.22)", sun: "rgba(140,255,225,0.82)"
+      },
+      "sakura-glass": {
+        bgStart: "#43103b", bgMid: "#9e2c68", bgEnd: "#db7aad",
+        accent: "#ff8ec9", accent2: "#80e5ff", glow: "rgba(255,142,201,0.50)",
+        r1: "rgba(255,198,228,0.28)", r2: "rgba(165,230,255,0.18)", sun: "rgba(255,210,234,0.86)"
+      }
+    };
+    let activeTheme = THEMES["aero-sky"];
+
+    function setTheme(id) {
+      const th = THEMES[id] || THEMES["aero-sky"];
+      activeTheme = th;
+      const root = document.documentElement.style;
+      root.setProperty("--bg-start", th.bgStart);
+      root.setProperty("--bg-mid", th.bgMid);
+      root.setProperty("--bg-end", th.bgEnd);
+      root.setProperty("--accent", th.accent);
+      root.setProperty("--accent-2", th.accent2);
+      root.setProperty("--accent-glow", th.glow);
+      document.querySelectorAll(".theme-chip").forEach((c) => {
+        c.classList.toggle("active", c.getAttribute("data-theme") === id);
+      });
+    }
+
+    // --- Web Audio Frutiger Aero Crystal Synth ---
+    let audioEnabled = false;
+    let audioCtx = null;
+
+    function chime(freqs, dur = 0.45, delayStep = 0.07) {
+      if (!audioEnabled) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      freqs.forEach((f, idx) => {
+        const now = audioCtx.currentTime + idx * delayStep;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = idx % 2 === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(f, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.065, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      });
+    }
+
+    const SCENE_CHORDS = [
+      [523.25, 659.25, 783.99, 1046.5, 1318.5],
+      [587.33, 739.99, 880.0, 1174.66],
+      [659.25, 830.61, 987.77, 1318.5],
+      [523.25, 659.25, 987.77, 1174.66],
+      [698.46, 880.0, 1046.5, 1396.91],
+      [523.25, 659.25, 783.99, 987.77, 1567.98]
+    ];
+
+    // --- Timeline Engine (34 seconds) ---
+    const SCENES = [
+      { start: 0.0, end: 5.5 },
+      { start: 5.5, end: 11.5 },
+      { start: 11.5, end: 17.5 },
+      { start: 17.5, end: 23.5 },
+      { start: 23.5, end: 28.5 },
+      { start: 28.5, end: 34.0 }
+    ];
+    const TOTAL_DUR = 34.0;
+
+    let playing = true;
+    let elapsed = 0;
+    let currentSceneIdx = 0;
+    let lastSceneTick = performance.now();
+
+    function applyScene(idx, playSound = true) {
+      if (idx === currentSceneIdx && playSound === false) return;
+      const prev = currentSceneIdx;
+      currentSceneIdx = idx;
+
+      document.querySelectorAll(".scene").forEach((el, i) => {
+        el.classList.toggle("active", i === idx);
+        el.classList.toggle("leaving", i === prev && i !== idx);
+      });
+      document.querySelectorAll(".scene-pill").forEach((p, i) => {
+        p.classList.toggle("active", i === idx);
+      });
+
+      if (idx !== 2) setTheme("aero-sky");
+      if (playSound) chime(SCENE_CHORDS[idx] || SCENE_CHORDS[0]);
+    }
+
+    function updateSubAnimations(timeSec) {
+      // Scene 3: cycle themes every 1.4s
+      if (currentSceneIdx === 2) {
+        const local = timeSec - SCENES[2].start;
+        const keys = ["aero-sky", "eco-leaf", "aurora-night", "sakura-glass"];
+        const pick = keys[Math.min(keys.length - 1, Math.floor(local / 1.45))];
+        setTheme(pick);
+      }
+      // Scene 4: glide UniversalBar active pill
+      if (currentSceneIdx === 3) {
+        const local = timeSec - SCENES[3].start;
+        const items = document.querySelectorAll("#ubar-mock .ubar-item");
+        const activeIdx = Math.floor(local / 1.15) % items.length;
+        items.forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+      }
+    }
+
+    function fmtTime(sec) {
+      const s = Math.floor(sec);
+      return `00:${String(s).padStart(2, "0")}`;
+    }
+
+    // --- 60fps Frutiger Aero Canvas ---
+    const canvas = document.getElementById("aero-canvas");
+    const ctx = canvas.getContext("2d");
+    let cw = 0, ch = 0, cdpr = 1;
+    let waveX = new Float32Array(0);
+    let waveY = new Float32Array(0);
+    let ptCount = 0;
+
+    function createBubbleSprite() {
+      const s = 128, off = document.createElement("canvas");
+      off.width = s; off.height = s;
+      const c = off.getContext("2d"), half = s / 2, r = half - 4;
+      const g = c.createRadialGradient(half - r * 0.32, half - r * 0.32, r * 0.06, half, half, r);
+      g.addColorStop(0, "rgba(255,255,255,0.72)");
+      g.addColorStop(0.55, "rgba(215,248,255,0.16)");
+      g.addColorStop(0.92, "rgba(255,255,255,0.36)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = g;
+      c.beginPath(); c.arc(half, half, r, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "rgba(210,250,255,0.6)";
+      c.lineWidth = 2; c.stroke();
+      c.beginPath();
+      c.ellipse(half - r * 0.34, half - r * 0.36, r * 0.24, r * 0.13, -Math.PI / 4, 0, Math.PI * 2);
+      c.fillStyle = "rgba(255,255,255,0.78)";
+      c.fill();
+      return off;
+    }
+    const bubbleSprite = createBubbleSprite();
+
+    const bubbles = Array.from({ length: 30 }, () => ({
+      x: Math.random() * window.innerWidth,
+      y: Math.random() * window.innerHeight,
+      r: 10 + Math.random() * 34,
+      vy: 20 + Math.random() * 42,
+      vx: (Math.random() - 0.5) * 14,
+      alpha: 0.18 + Math.random() * 0.3,
+      wobble: Math.random() * Math.PI * 2
+    }));
+
+    function resizeCanvas() {
+      cdpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      cw = window.innerWidth;
+      ch = window.innerHeight;
+      canvas.width = Math.floor(cw * cdpr);
+      canvas.height = Math.floor(ch * cdpr);
+      ptCount = Math.floor((cw + 16) / 16) + 1;
+      waveX = new Float32Array(ptCount);
+      waveY = new Float32Array(ptCount);
+      for (let i = 0; i < ptCount; i++) waveX[i] = i * 16;
+    }
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    let bgT = 0;
+    function tick(now) {
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastSceneTick) / 1000));
+      lastSceneTick = now;
+      bgT += dt * 0.9;
+
+      if (playing) {
+        elapsed += dt;
+        if (elapsed >= TOTAL_DUR) elapsed = 0;
+        const targetIdx = SCENES.findIndex((s) => elapsed >= s.start && elapsed < s.end);
+        const safeIdx = targetIdx === -1 ? SCENES.length - 1 : targetIdx;
+        if (safeIdx !== currentSceneIdx) applyScene(safeIdx, true);
+        updateSubAnimations(elapsed);
+      }
+
+      document.getElementById("progress-fill").style.width = `${(elapsed / TOTAL_DUR) * 100}%`;
+      document.getElementById("time-label").textContent = `${fmtTime(elapsed)} / ${fmtTime(TOTAL_DUR)}`;
+
+      // Render canvas
+      ctx.setTransform(cdpr, 0, 0, cdpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Sunbeams
+      for (let i = 0; i < 3; i++) {
+        const pulse = 0.055 + 0.035 * Math.sin(bgT * 0.9 + i * 1.6);
+        const bx = cw * (0.14 + i * 0.33) + Math.sin(bgT * 0.4 + i) * 32;
+        const sg = ctx.createLinearGradient(bx, 0, bx + 240, ch);
+        sg.addColorStop(0, "rgba(255,255,255,0.4)");
+        sg.addColorStop(0.55, activeTheme.sun);
+        sg.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.globalAlpha = pulse * 3.0;
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(bx - 80, 0); ctx.lineTo(bx + 120, 0);
+        ctx.lineTo(bx + 360, ch); ctx.lineTo(bx + 60, ch);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // XMB Ribbons
+      for (let band = 0; band < 3; band++) {
+        const baseY = ch * (0.46 + band * 0.11);
+        for (let i = 0; i < ptCount; i++) {
+          const x = waveX[i];
+          waveY[i] = baseY + Math.sin(x * 0.003 + bgT * (0.75 + band * 0.28) + band * 1.5) * 56
+            + Math.cos(x * 0.0017 - bgT * 0.55 + band) * 28;
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, ch);
+        ctx.lineTo(waveX[0], waveY[0]);
+        for (let i = 1; i < ptCount - 1; i++) {
+          ctx.quadraticCurveTo(waveX[i], waveY[i], (waveX[i] + waveX[i + 1]) * 0.5, (waveY[i] + waveY[i + 1]) * 0.5);
+        }
+        ctx.lineTo(waveX[ptCount - 1], waveY[ptCount - 1]);
+        ctx.lineTo(cw, ch);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, baseY - 90, 0, ch);
+        grad.addColorStop(0, band % 2 === 0 ? activeTheme.r1 : activeTheme.r2);
+        grad.addColorStop(0.6, "rgba(255,255,255,0.06)");
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(waveX[0], waveY[0]);
+        for (let i = 1; i < ptCount - 1; i++) {
+          ctx.quadraticCurveTo(waveX[i], waveY[i], (waveX[i] + waveX[i + 1]) * 0.5, (waveY[i] + waveY[i + 1]) * 0.5);
+        }
+        ctx.lineTo(waveX[ptCount - 1], waveY[ptCount - 1]);
+        ctx.strokeStyle = `rgba(255,255,255,${0.32 - band * 0.07})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // Bubbles
+      for (const b of bubbles) {
+        b.y -= b.vy * dt;
+        b.x += (b.vx + Math.sin(bgT * 1.4 + b.wobble) * 12) * dt;
+        if (b.y + b.r < -24) { b.y = ch + b.r + 12; b.x = Math.random() * cw; }
+        ctx.globalAlpha = b.alpha;
+        ctx.drawImage(bubbleSprite, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+      }
+      ctx.globalAlpha = 1;
+
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    // --- HUD Controls ---
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    document.getElementById("btn-play").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("btn-play").textContent = playing ? "⏸ Pausa" : "▶ Play";
+    });
+
+    document.getElementById("btn-replay").addEventListener("click", () => {
+      elapsed = 0;
+      playing = true;
+      document.getElementById("btn-play").textContent = "⏸ Pausa";
+      applyScene(0, true);
+    });
+
+    document.getElementById("btn-audio").addEventListener("click", () => {
+      audioEnabled = !audioEnabled;
+      document.getElementById("btn-audio").textContent = audioEnabled ? "🔊 Audio ON" : "🔇 Audio OFF";
+      if (audioEnabled) chime(SCENE_CHORDS[currentSceneIdx]);
+    });
+
+    document.getElementById("btn-lang").addEventListener("click", () => {
+      lang = lang === "es" ? "en" : "es";
+      applyLang();
+    });
+
+    document.querySelectorAll(".scene-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const idx = parseInt(pill.getAttribute("data-goto"), 10);
+        elapsed = SCENES[idx].start + 0.01;
+        applyScene(idx, true);
+      });
+    });
+
+    document.getElementById("progress-track").addEventListener("click", (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      elapsed = ratio * TOTAL_DUR;
+      const idx = SCENES.findIndex((s) => elapsed >= s.start && elapsed < s.end);
+      applyScene(idx === -1 ? SCENES.length - 1 : idx, false);
+    });
+
+    let peekTimer = null;
+    function toggleCinema() {
+      const on = document.body.classList.toggle("cinema-mode");
+      if (on) {
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+        showToast("Modo Cine activo · Pulsa F o Esc para mostrar controles");
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    document.getElementById("btn-cinema").addEventListener("click", toggleCinema);
+    document.addEventListener("mousemove", () => {
+      if (!document.body.classList.contains("cinema-mode")) return;
+      document.body.classList.add("hud-peek");
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => document.body.classList.remove("hud-peek"), 1800);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "f" || e.key === "F") toggleCinema();
+      if (e.key === " ") {
+        e.preventDefault();
+        document.getElementById("btn-play").click();
+      }
+      if (e.key === "r" || e.key === "R") document.getElementById("btn-replay").click();
+    });
+
+    // Optional built-in WebM screen recorder
+    let recorder = null;
+    let chunks = [];
+    document.getElementById("btn-record").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-record");
+      if (recorder && recorder.state === "recording") {
+        recorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showToast("Tu navegador no soporta getDisplayMedia. Usa OBS o Modo Cine (F).");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 60 },
+          audio: true
+        });
+        chunks = [];
+        recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+        recorder.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          btn.classList.remove("recording");
+          btn.textContent = "⏺ Grabar WebM";
+          const blob = new Blob(chunks, { type: "video/webm" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "vitro-launch-trailer.webm";
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast("Trailer guardado como vitro-launch-trailer.webm");
+        };
+        recorder.start();
+        btn.classList.add("recording");
+        btn.textContent = "⏹ Detener grabación";
+        elapsed = 0;
+        playing = true;
+        applyScene(0, false);
+      } catch {
+        showToast("Grabación cancelada. También puedes usar Modo Cine (F) con OBS.");
+      }
+    });
+
+    applyLang();
+  </script>
+</body>
+</html>
