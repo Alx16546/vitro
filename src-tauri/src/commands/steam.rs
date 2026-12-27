@@ -45,7 +45,11 @@ fn collect_library_paths(steam_root: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
 
     let mut push_unique = |p: PathBuf| {
-        let key = p.to_string_lossy().to_lowercase().replace('/', "\\");
+        let key = if cfg!(windows) {
+            p.to_string_lossy().to_lowercase().replace('/', "\\")
+        } else {
+            p.to_string_lossy().to_lowercase()
+        };
         if seen.insert(key) && p.exists() {
             libs.push(p);
         }
@@ -58,14 +62,24 @@ fn collect_library_paths(steam_root: &Path) -> Vec<PathBuf> {
         if let Ok(vdf) = parse_vdf(&content) {
             if let Some(root_obj) = vdf.get("libraryfolders").and_then(|v| v.as_obj()) {
                 for (key, val) in root_obj {
-                    if key.chars().all(|c| c.is_ascii_digit()) {
+                    if !key.is_empty() && key.chars().all(|c| c.is_ascii_digit()) {
                         match val {
                             Vdf::Str(path_str) => {
-                                push_unique(PathBuf::from(path_str.replace('/', "\\")));
+                                let normalized = if cfg!(windows) {
+                                    path_str.replace('/', "\\")
+                                } else {
+                                    path_str.to_string()
+                                };
+                                push_unique(PathBuf::from(normalized));
                             }
                             Vdf::Obj(_) => {
                                 if let Some(path_str) = val.get("path").and_then(|p| p.as_str()) {
-                                    push_unique(PathBuf::from(path_str.replace('/', "\\")));
+                                    let normalized = if cfg!(windows) {
+                                        path_str.replace('/', "\\")
+                                    } else {
+                                        path_str.to_string()
+                                    };
+                                    push_unique(PathBuf::from(normalized));
                                 }
                             }
                         }

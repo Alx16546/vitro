@@ -14,9 +14,9 @@ export function ConfirmExitModal() {
   const uiStyle = useConfigStore((s) => s.config.uiStyle);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => focusFirstInScope(), 30);
-    }
+    if (!open) return;
+    const id = setTimeout(() => focusFirstInScope(), 30);
+    return () => clearTimeout(id);
   }, [open]);
 
   return (

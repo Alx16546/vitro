@@ -86,7 +86,8 @@
     "confirmRemove": "¿Confirmar eliminación?",
     "resetCover": "Restaurar carátula",
     "notes": "Notas personales",
-    "notesPlaceholder": "Escribe notas, contraseñas, trucos o recordatorios de este juego..."
+    "notesPlaceholder": "Escribe notas, contraseñas, trucos o recordatorios de este juego...",
+    "invalidUrl": "URL no válida (usa http:// o https://)"
   },
   "home": {
     "panelLabel": "Panel {{num}}",
@@ -114,7 +115,9 @@
     "emptyRecent": "Aún no has jugado ningún título.",
     "emptyFav": "Marca juegos como favoritos (F / X) para ver sugerencias aquí.",
     "emptyUntouched": "¡Estás al día con toda tu biblioteca!",
-    "reroll": "Otro aleatorio"
+    "reroll": "Otro aleatorio",
+    "labelPlaceholder": "Texto opcional",
+    "missingGame": "Juego no disponible"
   },
   "library": {
     "platforms": "Plataformas",
@@ -163,7 +166,10 @@
     "unpinHome": "Desfijar",
     "rename": "Renombrar",
     "delete": "Eliminar",
-    "emptyCollection": "Esta colección no tiene juegos aún. Añádelos desde Detalles (Y / I)."
+    "emptyCollection": "Esta colección no tiene juegos aún. Añádelos desde Detalles (Y / I).",
+    "addExeTitle": "Añadir juego de PC (.exe)",
+    "addExePlaceholder": "Nombre del juego...",
+    "addRomPlaceholder": "Nombre de la ROM (ej. Super Mario World)..."
   },
   "achievements": {
     "title": "RetroAchievements",
@@ -182,7 +188,8 @@
     "error": "No se pudo conectar con RetroAchievements",
     "retry": "Reintentar",
     "page": "Página {{current}} de {{total}}",
-    "newUnlock": "¡Nuevo logro desbloqueado!"
+    "newUnlock": "¡Nuevo logro desbloqueado!",
+    "empty": "No hay juegos con logros para este filtro."
   },
   "media": {
     "music": "Música",
@@ -250,7 +257,8 @@
     "allFeeds": "Todos",
     "refresh": "Actualizar",
     "openExternal": "Leer artículo",
-    "feedError": "Error al cargar {{name}}"
+    "feedError": "Error al cargar {{name}}",
+    "loading": "Cargando feeds RSS..."
   },
   "settings": {
     "tabs": {
@@ -335,7 +343,9 @@
     "feedName": "Nombre",
     "feedUrl": "URL del feed",
     "aboutTitle": "Vitro Launcher",
-    "aboutDesc": "Frontend de emulación y juegos PC con estética Frutiger Aero e inspiración en PSP XMB y Nintendo 3DS Home Menu. 100% gratuito y sin funciones bloqueadas."
+    "aboutDesc": "Frontend de emulación y juegos PC con estética Frutiger Aero e inspiración en PSP XMB y Nintendo 3DS Home Menu. 100% gratuito y sin funciones bloqueadas.",
+    "invalidFeedUrl": "La URL del feed debe empezar por http:// o https://",
+    "autoLaunchFail": "No se pudo cambiar el inicio automático con el sistema."
   },
   "common": {
     "save": "Guardar",

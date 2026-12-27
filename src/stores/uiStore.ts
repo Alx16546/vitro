@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import { setSfxMuted, sfx } from "../audio/sfx";
+import { detectDefaultLanguage } from "../i18n";
+import { APP_VERSION } from "../version";
+import { usePlayerStore } from "./playerStore";
 import type {
   DetailsTarget,
   Game,
@@ -36,11 +40,14 @@ interface UiState {
   focusedDetails: DetailsTarget;
   launchingGame: Game | null;
   homePanel: number;
+  pendingCollectionId: string | null;
   notifications: NotificationItem[];
   toasts: ToastItem[];
 
   setSection: (section: SectionId, expandBar?: boolean, explicitDirection?: -1 | 0 | 1) => void;
   cycleSection: (delta: -1 | 1) => void;
+  openLibraryCollection: (collectionId: string) => void;
+  clearPendingCollection: () => void;
   setUniversalBarExpanded: (expanded: boolean) => void;
   setPauseOpen: (open: boolean) => void;
   setDetailsOpen: (open: boolean) => void;
@@ -53,6 +60,7 @@ interface UiState {
   setConfirmExitOpen: (open: boolean) => void;
   setGamepadConnected: (connected: boolean) => void;
   setAudioMuted: (muted: boolean) => void;
+  toggleAudioMute: () => void;
   setFocusedDetails: (target: DetailsTarget) => void;
   setLaunchingGame: (game: Game | null) => void;
   setHomePanel: (panel: number) => void;
@@ -65,6 +73,9 @@ interface UiState {
 }
 
 let barCollapseTimer: ReturnType<typeof setTimeout> | null = null;
+const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+const defaultLang = detectDefaultLanguage();
 
 export const useUiStore = create<UiState>((set, get) => ({
   section: "home",
@@ -84,11 +95,15 @@ export const useUiStore = create<UiState>((set, get) => ({
   focusedDetails: null,
   launchingGame: null,
   homePanel: 0,
+  pendingCollectionId: null,
   notifications: [
     {
-      id: "welcome-1",
-      title: "Vitro 1.0.0",
-      body: "Bienvenido a Vitro — 100% gratis, sin funciones bloqueadas.",
+      id: `welcome-${APP_VERSION}`,
+      title: `Vitro ${APP_VERSION}`,
+      body:
+        defaultLang === "en"
+          ? "Welcome to Vitro — 100% free, zero locked features."
+          : "Bienvenido a Vitro — 100% gratis, sin funciones bloqueadas.",
       timestamp: Date.now() - 60000,
       read: false,
       kind: "system",
@@ -111,11 +126,14 @@ export const useUiStore = create<UiState>((set, get) => ({
       notificationsOpen: false,
       quickSearchOpen: false,
       shortcutsOpen: false,
+      confirmExitOpen: false,
+      quickChatOpen: false,
     });
     if (expandBar) {
       set({ universalBarExpanded: true });
       if (barCollapseTimer) clearTimeout(barCollapseTimer);
       barCollapseTimer = setTimeout(() => {
+        barCollapseTimer = null;
         set({ universalBarExpanded: false });
       }, 1500);
     }
@@ -128,24 +146,53 @@ export const useUiStore = create<UiState>((set, get) => ({
     get().setSection(SECTIONS[nextIdx], true, delta);
   },
 
+  openLibraryCollection(collectionId) {
+    set({ pendingCollectionId: collectionId });
+    get().setSection("library", false);
+  },
+
+  clearPendingCollection() {
+    set({ pendingCollectionId: null });
+  },
+
   setUniversalBarExpanded(expanded) {
+    if (barCollapseTimer) {
+      clearTimeout(barCollapseTimer);
+      barCollapseTimer = null;
+    }
     set({ universalBarExpanded: expanded });
   },
 
   setPauseOpen(pauseOpen) {
-    set({
-      pauseOpen,
-      notificationsOpen: false,
-      detailsOpen: pauseOpen ? false : get().detailsOpen,
-    });
+    if (pauseOpen) {
+      set({
+        pauseOpen: true,
+        notificationsOpen: false,
+        detailsOpen: false,
+        quickSearchOpen: false,
+        shortcutsOpen: false,
+        quickChatOpen: false,
+        confirmExitOpen: false,
+      });
+    } else {
+      set({ pauseOpen: false });
+    }
   },
 
   setDetailsOpen(detailsOpen) {
-    set({
-      detailsOpen,
-      notificationsOpen: false,
-      pauseOpen: detailsOpen ? false : get().pauseOpen,
-    });
+    if (detailsOpen) {
+      set({
+        detailsOpen: true,
+        notificationsOpen: false,
+        pauseOpen: false,
+        quickSearchOpen: false,
+        shortcutsOpen: false,
+        quickChatOpen: false,
+        confirmExitOpen: false,
+      });
+    } else {
+      set({ detailsOpen: false });
+    }
   },
 
   setNotificationsOpen(notificationsOpen) {
@@ -153,7 +200,19 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setQuickChatOpen(quickChatOpen) {
-    set({ quickChatOpen });
+    if (quickChatOpen) {
+      set({
+        quickChatOpen: true,
+        pauseOpen: false,
+        detailsOpen: false,
+        notificationsOpen: false,
+        quickSearchOpen: false,
+        shortcutsOpen: false,
+        confirmExitOpen: false,
+      });
+    } else {
+      set({ quickChatOpen: false });
+    }
   },
 
   setBootSplashVisible(bootSplashVisible) {
@@ -165,23 +224,51 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setQuickSearchOpen(quickSearchOpen) {
-    set({
-      quickSearchOpen,
-      pauseOpen: quickSearchOpen ? false : get().pauseOpen,
-      notificationsOpen: false,
-    });
+    if (quickSearchOpen) {
+      set({
+        quickSearchOpen: true,
+        pauseOpen: false,
+        detailsOpen: false,
+        notificationsOpen: false,
+        shortcutsOpen: false,
+        quickChatOpen: false,
+        confirmExitOpen: false,
+      });
+    } else {
+      set({ quickSearchOpen: false });
+    }
   },
 
   setShortcutsOpen(shortcutsOpen) {
-    set({
-      shortcutsOpen,
-      pauseOpen: shortcutsOpen ? false : get().pauseOpen,
-      notificationsOpen: false,
-    });
+    if (shortcutsOpen) {
+      set({
+        shortcutsOpen: true,
+        pauseOpen: false,
+        detailsOpen: false,
+        notificationsOpen: false,
+        quickSearchOpen: false,
+        quickChatOpen: false,
+        confirmExitOpen: false,
+      });
+    } else {
+      set({ shortcutsOpen: false });
+    }
   },
 
   setConfirmExitOpen(confirmExitOpen) {
-    set({ confirmExitOpen });
+    if (confirmExitOpen) {
+      set({
+        confirmExitOpen: true,
+        pauseOpen: false,
+        detailsOpen: false,
+        notificationsOpen: false,
+        quickSearchOpen: false,
+        shortcutsOpen: false,
+        quickChatOpen: false,
+      });
+    } else {
+      set({ confirmExitOpen: false });
+    }
   },
 
   setGamepadConnected(gamepadConnected) {
@@ -189,7 +276,15 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setAudioMuted(audioMuted) {
+    setSfxMuted(audioMuted);
+    usePlayerStore.getState().setMuted(audioMuted);
     set({ audioMuted });
+  },
+
+  toggleAudioMute() {
+    const nextMuted = !get().audioMuted;
+    get().setAudioMuted(nextMuted);
+    if (!nextMuted) sfx.toggle();
   },
 
   setFocusedDetails(focusedDetails) {
@@ -230,13 +325,31 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   pushToast(toast) {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    set((s) => ({ toasts: [...s.toasts, { ...toast, id }] }));
-    setTimeout(() => {
+    set((s) => {
+      const next = [...s.toasts, { ...toast, id }];
+      const overflow = next.length > 4 ? next.slice(0, next.length - 4) : [];
+      for (const old of overflow) {
+        const oldTimer = toastTimers.get(old.id);
+        if (oldTimer) {
+          clearTimeout(oldTimer);
+          toastTimers.delete(old.id);
+        }
+      }
+      return { toasts: next.slice(-4) };
+    });
+    const timer = setTimeout(() => {
+      toastTimers.delete(id);
       get().dismissToast(id);
     }, 4000);
+    toastTimers.set(id, timer);
   },
 
   dismissToast(id) {
+    const timer = toastTimers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimers.delete(id);
+    }
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   },
 }));

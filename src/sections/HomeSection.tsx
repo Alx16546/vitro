@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { pickFile, resolveMediaSrc } from "../api/backend";
 import { sfx } from "../audio/sfx";
 import { GameCover } from "../components/GameCover";
 import { LiquidIcon } from "../components/LiquidIcon";
+import { focusFirstInScope } from "../nav/spatial";
 import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useUiStore } from "../stores/uiStore";
@@ -23,7 +24,7 @@ export function HomeSection() {
   const setHomePanel = useUiStore((s) => s.setHomePanel);
   const setFocusedDetails = useUiStore((s) => s.setFocusedDetails);
   const setLaunchingGame = useUiStore((s) => s.setLaunchingGame);
-  const setSection = useUiStore((s) => s.setSection);
+  const openLibraryCollection = useUiStore((s) => s.openLibraryCollection);
 
   const [editMode, setEditMode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -38,6 +39,25 @@ export function HomeSection() {
   const [newColor, setNewColor] = useState("#28d7ff");
   const [newImagePath, setNewImagePath] = useState<string | undefined>();
   const [newIconSize, setNewIconSize] = useState(32);
+  const prevFavIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!addOpen) return;
+    const focusTimer = setTimeout(() => focusFirstInScope(), 30);
+    const onBack = () => setAddOpen(false);
+    const onEscape = (ev: Event) => {
+      ev.preventDefault();
+      sfx.back();
+      setAddOpen(false);
+    };
+    window.addEventListener("vitro-back", onBack);
+    window.addEventListener("vitro-escape", onEscape);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("vitro-back", onBack);
+      window.removeEventListener("vitro-escape", onEscape);
+    };
+  }, [addOpen]);
 
   const panel = config.home.panels[homePanel] ?? config.home.panels[0];
 
@@ -50,9 +70,18 @@ export function HomeSection() {
 
   const randomFavorite = useMemo(() => {
     const favs = games.filter((g) => g.favorite);
-    if (favs.length === 0) return null;
-    const idx = Math.floor(Math.random() * favs.length);
-    return favs[idx];
+    if (favs.length === 0) {
+      prevFavIdRef.current = null;
+      return null;
+    }
+    const candidates =
+      favs.length > 1 && prevFavIdRef.current
+        ? favs.filter((g) => g.id !== prevFavIdRef.current)
+        : favs;
+    const pool = candidates.length > 0 ? candidates : favs;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    prevFavIdRef.current = picked.id;
+    return picked;
   }, [games, homePanel, rerollKey]);
 
   const untouchedGames = useMemo(() => {
@@ -73,7 +102,13 @@ export function HomeSection() {
     setLaunchingGame(game);
   };
 
+  const canAddWidget = !(
+    (newType === "shortcut" && games.length === 0) ||
+    (newType === "collection" && config.collections.length === 0)
+  );
+
   const handleAddWidget = () => {
+    if (!canAddWidget) return;
     const occupied = panel.widgets.length;
     const col = occupied % 4;
     const row = Math.min(2, Math.floor(occupied / 4));
@@ -170,6 +205,9 @@ export function HomeSection() {
               className="aero-btn primary"
               onClick={() => {
                 sfx.select();
+                setNewGameId(games[0]?.id ?? "");
+                setNewColId(config.collections[0]?.id ?? "");
+                setNewImagePath(undefined);
                 setAddOpen(true);
               }}
             >
@@ -205,7 +243,7 @@ export function HomeSection() {
                 className="vitro-surface"
                 onClick={() => {
                   sfx.select();
-                  setSection("library");
+                  openLibraryCollection(col.id);
                 }}
                 style={{
                   padding: "8px 14px",
@@ -240,7 +278,7 @@ export function HomeSection() {
             minHeight: 380,
             display: "grid",
             gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gridAutoRows: "minmax(125px, 1fr)",
+            gridAutoRows: editMode ? "minmax(185px, auto)" : "minmax(125px, 1fr)",
             gap: 14,
           }}
         >
@@ -251,7 +289,7 @@ export function HomeSection() {
             padding: 14,
             display: "flex",
             flexDirection: "column",
-            gap: 10,
+            gap: editMode ? 8 : 10,
             overflow: "hidden",
           };
 
@@ -259,10 +297,11 @@ export function HomeSection() {
             <div
               style={{
                 display: "flex",
-                gap: 6,
+                gap: 4,
                 flexWrap: "wrap",
+                flexShrink: 0,
                 borderBottom: "1px solid rgba(255,255,255,0.2)",
-                paddingBottom: 6,
+                paddingBottom: 5,
               }}
             >
               <button
@@ -336,7 +375,7 @@ export function HomeSection() {
           );
 
           if (w.type === "shortcut") {
-            const game = games.find((g) => g.id === w.gameId) ?? games[0];
+            const game = w.gameId ? games.find((g) => g.id === w.gameId) : games[0];
             return (
               <div key={w.id} className="vitro-surface" style={spanStyle}>
                 {editBar}
@@ -379,7 +418,9 @@ export function HomeSection() {
                     </div>
                   </button>
                 ) : (
-                  <span style={{ opacity: 0.75, fontSize: 12 }}>{t("library.emptyTitle")}</span>
+                  <span style={{ opacity: 0.75, fontSize: 12 }}>
+                    {games.length === 0 ? t("library.emptyTitle") : t("home.missingGame")}
+                  </span>
                 )}
               </div>
             );
@@ -647,6 +688,12 @@ export function HomeSection() {
             justifyContent: "center",
             padding: 20,
           }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              sfx.back();
+              setAddOpen(false);
+            }
+          }}
         >
           <div
             className="vitro-surface vitro-panel-solid"
@@ -713,7 +760,7 @@ export function HomeSection() {
                   className="aero-input"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="Texto opcional"
+                  placeholder={t("home.labelPlaceholder")}
                 />
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <span style={{ fontSize: 12 }}>{t("home.colorLabel")}:</span>
@@ -763,6 +810,8 @@ export function HomeSection() {
                 data-nav
                 tabIndex={0}
                 className="aero-btn primary"
+                disabled={!canAddWidget}
+                style={{ opacity: canAddWidget ? 1 : 0.45 }}
                 onClick={handleAddWidget}
               >
                 {t("home.addWidget")}

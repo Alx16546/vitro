@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { readJson, writeJson } from "../api/backend";
+import { getAutoLaunch, isElectron, readJson, writeJson } from "../api/backend";
 import { setSfxSettings } from "../audio/sfx";
 import i18n, { detectDefaultLanguage } from "../i18n";
 import { THEME_MAP } from "../data/themes";
@@ -125,17 +125,152 @@ export function createDefaultConfig(): AppConfig {
   };
 }
 
+function clampUnit(val: unknown, fallback: number): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(1, val));
+}
+
+function pickEnum<T extends string>(
+  val: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  return typeof val === "string" && (allowed as readonly string[]).includes(val)
+    ? (val as T)
+    : fallback;
+}
+
+function sanitizeConfig(
+  raw: Partial<AppConfig> | null | undefined,
+  base: AppConfig,
+): AppConfig {
+  const data = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const rawTheme = typeof data.themeId === "string" ? data.themeId : base.themeId;
+  const themeId = THEME_MAP[rawTheme] ? rawTheme : "aero-sky";
+  const rawMedia: Partial<AppConfig["mediaDirs"]> =
+    data.mediaDirs && typeof data.mediaDirs === "object" && !Array.isArray(data.mediaDirs)
+      ? data.mediaDirs
+      : {};
+  const rawPanels = Array.isArray(data.home?.panels) ? data.home!.panels : [];
+  const panels: HomePanel[] =
+    rawPanels.length === 5
+      ? rawPanels.map((p, idx) => ({
+          id: typeof p?.id === "string" && p.id ? p.id : `panel-${idx + 1}`,
+          name: typeof p?.name === "string" ? p.name : undefined,
+          widgets: Array.isArray(p?.widgets)
+            ? p.widgets.filter((w) => w && typeof w === "object" && typeof w.id === "string")
+            : [],
+        }))
+      : base.home.panels;
+
+  const installedThemesRaw = Array.isArray(data.installedThemes)
+    ? data.installedThemes.filter((t): t is string => typeof t === "string" && Boolean(THEME_MAP[t]))
+    : [];
+
+  return {
+    ...base,
+    ...data,
+    language: pickEnum(data.language, ["es", "en"] as const, base.language),
+    uiStyle: pickEnum(data.uiStyle, ["glass", "flat"] as const, base.uiStyle),
+    coverSize: pickEnum(data.coverSize, ["compact", "normal", "large"] as const, base.coverSize),
+    clockFormat: pickEnum(data.clockFormat, ["24h", "12h"] as const, base.clockFormat),
+    uiScale: pickEnum(data.uiScale, ["compact", "normal", "large"] as const, base.uiScale),
+    startupSection: pickEnum(
+      data.startupSection,
+      ["home", "library", "achievements", "media"] as const,
+      base.startupSection,
+    ),
+    themeId,
+    sfxVolume: clampUnit(data.sfxVolume, base.sfxVolume),
+    musicVolume: clampUnit(data.musicVolume, base.musicVolume),
+    steam: {
+      enabled:
+        typeof data.steam?.enabled === "boolean" ? data.steam.enabled : base.steam.enabled,
+      pathOverride:
+        typeof data.steam?.pathOverride === "string"
+          ? data.steam.pathOverride
+          : base.steam.pathOverride,
+    },
+    ra: {
+      username: typeof data.ra?.username === "string" ? data.ra.username : base.ra.username,
+      apiKey: typeof data.ra?.apiKey === "string" ? data.ra.apiKey : base.ra.apiKey,
+    },
+    mediaDirs: {
+      music: Array.isArray(rawMedia.music)
+        ? rawMedia.music.filter((x): x is string => typeof x === "string")
+        : base.mediaDirs.music,
+      photos: Array.isArray(rawMedia.photos)
+        ? rawMedia.photos.filter((x): x is string => typeof x === "string")
+        : base.mediaDirs.photos,
+      videos: Array.isArray(rawMedia.videos)
+        ? rawMedia.videos.filter((x): x is string => typeof x === "string")
+        : base.mediaDirs.videos,
+      screenshots:
+        typeof rawMedia.screenshots === "string"
+          ? rawMedia.screenshots
+          : base.mediaDirs.screenshots,
+    },
+    home: { panels },
+    installedThemes: Array.from(new Set(["aero-sky", "eco-leaf", ...installedThemesRaw])),
+    feeds:
+      Array.isArray(data.feeds) && data.feeds.length > 0
+        ? data.feeds.filter(
+            (f): f is FeedConfig =>
+              Boolean(f) &&
+              typeof f === "object" &&
+              typeof f.id === "string" &&
+              typeof f.url === "string",
+          )
+        : base.feeds,
+    collections: Array.isArray(data.collections)
+      ? data.collections.filter(
+          (c): c is Collection =>
+            Boolean(c) && typeof c === "object" && typeof c.id === "string",
+        )
+      : base.collections,
+    romDirs: Array.isArray(data.romDirs)
+      ? data.romDirs.filter(
+          (d): d is RomDirConfig =>
+            Boolean(d) && typeof d === "object" && typeof d.path === "string",
+        )
+      : base.romDirs,
+    emulators:
+      data.emulators && typeof data.emulators === "object" && !Array.isArray(data.emulators)
+        ? data.emulators
+        : base.emulators,
+  };
+}
+
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: AppConfig | null = null;
+
+function flushSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (pendingSave) {
+    const snapshot = pendingSave;
+    pendingSave = null;
+    void writeJson("config", snapshot);
+  }
+}
+
 function scheduleSave(config: AppConfig) {
+  pendingSave = config;
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    void writeJson("config", config);
-  }, 300);
+  saveTimer = setTimeout(flushSave, 300);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", flushSave);
+  window.addEventListener("pagehide", flushSave);
 }
 
 function applyThemeAndStyle(config: AppConfig) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  root.lang = config.language;
   root.setAttribute("data-ui-style", config.uiStyle);
   root.setAttribute("data-reduced-motion", String(config.reducedMotion));
   root.setAttribute("data-ui-scale", config.uiScale);
@@ -179,32 +314,26 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   loaded: false,
 
   async loadConfig() {
-    const saved = await readJson<Partial<AppConfig>>("config");
+    let saved: Partial<AppConfig> | null = null;
+    try {
+      saved = await readJson<Partial<AppConfig>>("config");
+    } catch {
+      saved = null;
+    }
     const base = createDefaultConfig();
     const needsOnboarding = saved?.onboardingVersion !== CURRENT_ONBOARDING_VERSION;
-    const merged: AppConfig = {
-      ...base,
-      ...(saved ?? {}),
-      steam: { ...base.steam, ...(saved?.steam ?? {}) },
-      ra: { ...base.ra, ...(saved?.ra ?? {}) },
-      mediaDirs: { ...base.mediaDirs, ...(saved?.mediaDirs ?? {}) },
-      home: {
-        panels:
-          saved?.home?.panels?.length === 5
-            ? saved.home.panels
-            : base.home.panels,
-      },
-      installedThemes: saved?.installedThemes?.length
-        ? Array.from(new Set(["aero-sky", "eco-leaf", ...saved.installedThemes]))
-        : base.installedThemes,
-      feeds: saved?.feeds?.length ? saved.feeds : base.feeds,
-      collections: saved?.collections ?? base.collections,
-      romDirs: saved?.romDirs ?? base.romDirs,
-      emulators: saved?.emulators ?? base.emulators,
-      ...(needsOnboarding
-        ? { onboardingCompleted: false, skipStartupIntro: false }
-        : {}),
-    };
+    let merged = sanitizeConfig(saved, base);
+    if (needsOnboarding) {
+      merged = { ...merged, onboardingCompleted: false, skipStartupIntro: false };
+    }
+    if (isElectron()) {
+      try {
+        const autoLaunch = await getAutoLaunch();
+        merged = { ...merged, launchOnOsStartup: autoLaunch };
+      } catch {
+        // Ignore auto-launch probe failure
+      }
+    }
     applyThemeAndStyle(merged);
     set({ config: merged, loaded: true });
   },
@@ -236,7 +365,14 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   },
 
   addRomDir(dir) {
-    get().updateConfig((c) => ({ ...c, romDirs: [...c.romDirs, dir] }));
+    const normPath = dir.path.trim().toLowerCase();
+    get().updateConfig((c) => {
+      const exists = c.romDirs.some(
+        (d) => d.path.trim().toLowerCase() === normPath && d.platformId === dir.platformId,
+      );
+      if (exists) return c;
+      return { ...c, romDirs: [...c.romDirs, { ...dir, path: dir.path.trim() }] };
+    });
   },
 
   removeRomDir(idx) {
@@ -318,6 +454,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       onboardingCompleted: true,
       onboardingVersion: CURRENT_ONBOARDING_VERSION,
     }));
+    flushSave();
   },
 
   resetConfig() {
@@ -329,34 +466,19 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     applyThemeAndStyle(fresh);
     set({ config: fresh });
     scheduleSave(fresh);
+    flushSave();
   },
 
   importConfig(data) {
     const base = createDefaultConfig();
     const merged: AppConfig = {
-      ...base,
-      ...(data ?? {}),
-      steam: { ...base.steam, ...(data?.steam ?? {}) },
-      ra: { ...base.ra, ...(data?.ra ?? {}) },
-      mediaDirs: { ...base.mediaDirs, ...(data?.mediaDirs ?? {}) },
-      home: {
-        panels:
-          data?.home?.panels?.length === 5
-            ? data.home.panels
-            : base.home.panels,
-      },
-      installedThemes: data?.installedThemes?.length
-        ? Array.from(new Set(["aero-sky", "eco-leaf", ...data.installedThemes]))
-        : base.installedThemes,
-      feeds: data?.feeds?.length ? data.feeds : base.feeds,
-      collections: data?.collections ?? base.collections,
-      romDirs: data?.romDirs ?? base.romDirs,
-      emulators: data?.emulators ?? base.emulators,
+      ...sanitizeConfig(data, base),
       onboardingCompleted: true,
       onboardingVersion: CURRENT_ONBOARDING_VERSION,
     };
     applyThemeAndStyle(merged);
     set({ config: merged });
     scheduleSave(merged);
+    flushSave();
   },
 }));

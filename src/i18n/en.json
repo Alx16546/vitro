@@ -86,7 +86,8 @@
     "confirmRemove": "Confirm removal?",
     "resetCover": "Reset cover",
     "notes": "Personal notes",
-    "notesPlaceholder": "Write notes, passwords, cheats, or reminders for this game..."
+    "notesPlaceholder": "Write notes, passwords, cheats, or reminders for this game...",
+    "invalidUrl": "Invalid URL (use http:// or https://)"
   },
   "home": {
     "panelLabel": "Panel {{num}}",
@@ -114,7 +115,9 @@
     "emptyRecent": "You haven't played any titles yet.",
     "emptyFav": "Favorite some games (F / X) to see picks here.",
     "emptyUntouched": "You're all caught up on your library!",
-    "reroll": "Reroll"
+    "reroll": "Reroll",
+    "labelPlaceholder": "Optional label",
+    "missingGame": "Game unavailable"
   },
   "library": {
     "platforms": "Platforms",
@@ -163,7 +166,10 @@
     "unpinHome": "Unpin",
     "rename": "Rename",
     "delete": "Delete",
-    "emptyCollection": "This collection has no games yet. Add them from Details (Y / I)."
+    "emptyCollection": "This collection has no games yet. Add them from Details (Y / I).",
+    "addExeTitle": "Add PC Game (.exe)",
+    "addExePlaceholder": "Game title...",
+    "addRomPlaceholder": "ROM name (e.g. Super Mario World)..."
   },
   "achievements": {
     "title": "RetroAchievements",
@@ -182,7 +188,8 @@
     "error": "Could not reach RetroAchievements",
     "retry": "Retry",
     "page": "Page {{current}} of {{total}}",
-    "newUnlock": "New achievement unlocked!"
+    "newUnlock": "New achievement unlocked!",
+    "empty": "No achievement games match this filter."
   },
   "media": {
     "music": "Music",
@@ -250,7 +257,8 @@
     "allFeeds": "All",
     "refresh": "Refresh",
     "openExternal": "Read article",
-    "feedError": "Failed to load {{name}}"
+    "feedError": "Failed to load {{name}}",
+    "loading": "Loading RSS feeds..."
   },
   "settings": {
     "tabs": {
@@ -335,7 +343,9 @@
     "feedName": "Name",
     "feedUrl": "Feed URL",
     "aboutTitle": "Vitro Launcher",
-    "aboutDesc": "Frutiger Aero emulation and PC game launcher inspired by PSP XMB and Nintendo 3DS Home Menu. 100% free with every feature unlocked."
+    "aboutDesc": "Frutiger Aero emulation and PC game launcher inspired by PSP XMB and Nintendo 3DS Home Menu. 100% free with every feature unlocked.",
+    "invalidFeedUrl": "Feed URL must start with http:// or https://",
+    "autoLaunchFail": "Could not update OS startup setting."
   },
   "common": {
     "save": "Save",

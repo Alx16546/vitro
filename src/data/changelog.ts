@@ -9,6 +9,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.1.0",
+    date: "2026-12-27",
+    titleEs: "Vitro 1.1 — Corrección de errores",
+    titleEn: "Vitro 1.1 — Bug Fixes",
+    highlightsEs: [
+      "Estabilidad reforzada en Electron y Tauri: bloqueo real de instancia única, manejo seguro de errores al lanzar juegos, escrituras atómicas de configuración/caché y validación de URLs y Steam AppID.",
+      "Corrección de hash UTF-8 para rutas con acentos/caracteres internacionales y preservación de notas y títulos personalizados al reescanear la biblioteca.",
+      "Eliminación de diálogos window.prompt en colecciones y adición de juegos (ahora con edición inline y modales nativos de Vitro).",
+      "Mejoras de navegación por teclado/mando: cierre limpio de modales con Esc, bloqueo de atajos detrás de ventanas abiertas, respeto a movimiento reducido y scroll automático en Búsqueda rápida.",
+      "Correcciones en reproductor de música, RetroAchievements, colecciones fijadas, detector de franquicias, lector RSS/Atom, silencio global independiente y carga garantizada de carátulas."
+    ],
+    highlightsEn: [
+      "Hardened Electron and Tauri backends: true single-instance lock, safe spawn error handling, atomic config/cache writes, and URL/Steam AppID validation.",
+      "Fixed UTF-8 hashing for paths with accents/international characters and preserved personal notes and custom titles during library rescans.",
+      "Removed window.prompt dialogs for collection renaming and adding games in favor of inline inputs and native Vitro modals.",
+      "Improved keyboard/gamepad navigation: clean Esc modal dismissal, modal shortcut blocking, reduced-motion awareness, and Quick Search auto-scroll.",
+      "Fixed music player state sync, RetroAchievements stale fetches, pinned collection links, franchise detection, RSS/Atom parsing, independent global mute, and cached cover visibility."
+    ]
+  },
+  {
     version: "1.0.0",
     date: "2026-12-11",
     titleEs: "Vitro 1.0 — Lanzamiento oficial",

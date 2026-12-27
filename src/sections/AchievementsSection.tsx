@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { httpGet } from "../api/backend";
 import { sfx } from "../audio/sfx";
@@ -40,11 +40,13 @@ export function AchievementsSection() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<RaCompletionGame[]>([]);
+  const fetchIdRef = useRef(0);
 
   const configured = Boolean(ra.username.trim() && ra.apiKey.trim());
 
   const fetchProgress = useCallback(async () => {
     if (!configured) return;
+    const reqId = ++fetchIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -52,13 +54,17 @@ export function AchievementsSection() {
         ra.apiKey.trim(),
       )}&u=${encodeURIComponent(ra.username.trim())}&c=500`;
       const text = await httpGet(url);
+      if (reqId !== fetchIdRef.current) return;
       const parsed = JSON.parse(text) as RaCompletionResponse;
-      setResults(parsed.Results ?? []);
+      setResults(Array.isArray(parsed.Results) ? parsed.Results : []);
       setPage(0);
     } catch (err) {
+      if (reqId !== fetchIdRef.current) return;
       setError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === fetchIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [configured, ra.apiKey, ra.username]);
 
@@ -91,13 +97,14 @@ export function AchievementsSection() {
   }, [results, platformFilter, sortBy]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / 4));
-  const paged2x2 = filtered.slice(page * 4, page * 4 + 4);
+  const safePage = Math.min(page, pageCount - 1);
+  const paged2x2 = filtered.slice(safePage * 4, safePage * 4 + 4);
 
   useEffect(() => {
     const onSubTab = (ev: Event) => {
       const delta = (ev as CustomEvent<-1 | 1>).detail;
       if (view === "2x2" && pageCount > 1) {
-        setPage((p) => (p + delta + pageCount) % pageCount);
+        setPage((p) => (Math.min(p, pageCount - 1) + delta + pageCount) % pageCount);
       }
     };
     window.addEventListener("vitro-subtab", onSubTab);
@@ -244,7 +251,13 @@ export function AchievementsSection() {
         </div>
       )}
 
-      {!loading && !error && view === "2x2" && (
+      {!loading && !error && filtered.length === 0 && (
+        <div className="vitro-surface" style={{ padding: 28, textAlign: "center" }}>
+          {t("achievements.empty")}
+        </div>
+      )}
+
+      {!loading && !error && filtered.length > 0 && view === "2x2" && (
         <>
           <div
             style={{
@@ -258,6 +271,18 @@ export function AchievementsSection() {
               const isCompleted = g.HighestAwardKind === "completed";
               const earned = Math.max(g.NumAwardedHardcore, g.NumAwarded);
               const pct = g.MaxPossible > 0 ? Math.round((earned / g.MaxPossible) * 100) : 0;
+              const detailPayload = {
+                kind: "achievement" as const,
+                gameId: g.GameID,
+                title: g.Title,
+                consoleName: g.ConsoleName,
+                imageIcon: g.ImageIcon,
+                maxPossible: g.MaxPossible,
+                numAwarded: g.NumAwarded,
+                numAwardedHardcore: g.NumAwardedHardcore,
+                highestAwardKind: g.HighestAwardKind ?? undefined,
+                mostRecentAwardedDate: g.MostRecentAwardedDate ?? undefined,
+              };
 
               return (
                 <button
@@ -265,22 +290,10 @@ export function AchievementsSection() {
                   type="button"
                   data-nav
                   tabIndex={0}
-                  onFocus={() =>
-                    setFocusedDetails({
-                      kind: "achievement",
-                      gameId: g.GameID,
-                      title: g.Title,
-                      consoleName: g.ConsoleName,
-                      imageIcon: g.ImageIcon,
-                      maxPossible: g.MaxPossible,
-                      numAwarded: g.NumAwarded,
-                      numAwardedHardcore: g.NumAwardedHardcore,
-                      highestAwardKind: g.HighestAwardKind ?? undefined,
-                      mostRecentAwardedDate: g.MostRecentAwardedDate ?? undefined,
-                    })
-                  }
+                  onFocus={() => setFocusedDetails(detailPayload)}
                   onClick={() => {
                     sfx.select();
+                    setFocusedDetails(detailPayload);
                     setDetailsOpen(true);
                   }}
                   className={`vitro-surface ${isMastered ? "mastered-gold-border" : ""}`}
@@ -348,13 +361,13 @@ export function AchievementsSection() {
                 className="aero-btn"
                 onClick={() => {
                   sfx.move();
-                  setPage((p) => (p - 1 + pageCount) % pageCount);
+                  setPage((p) => (Math.min(p, pageCount - 1) - 1 + pageCount) % pageCount);
                 }}
               >
                 ←
               </button>
               <span style={{ fontSize: 13 }}>
-                {t("achievements.page", { current: page + 1, total: pageCount })}
+                {t("achievements.page", { current: safePage + 1, total: pageCount })}
               </span>
               <button
                 type="button"
@@ -363,7 +376,7 @@ export function AchievementsSection() {
                 className="aero-btn"
                 onClick={() => {
                   sfx.move();
-                  setPage((p) => (p + 1) % pageCount);
+                  setPage((p) => (Math.min(p, pageCount - 1) + 1) % pageCount);
                 }}
               >
                 →
@@ -373,12 +386,24 @@ export function AchievementsSection() {
         </>
       )}
 
-      {!loading && !error && view === "list" && (
+      {!loading && !error && filtered.length > 0 && view === "list" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {filtered.map((g) => {
             const isMastered = g.HighestAwardKind === "mastered";
             const earned = Math.max(g.NumAwardedHardcore, g.NumAwarded);
             const pct = g.MaxPossible > 0 ? Math.round((earned / g.MaxPossible) * 100) : 0;
+            const detailPayload = {
+              kind: "achievement" as const,
+              gameId: g.GameID,
+              title: g.Title,
+              consoleName: g.ConsoleName,
+              imageIcon: g.ImageIcon,
+              maxPossible: g.MaxPossible,
+              numAwarded: g.NumAwarded,
+              numAwardedHardcore: g.NumAwardedHardcore,
+              highestAwardKind: g.HighestAwardKind ?? undefined,
+              mostRecentAwardedDate: g.MostRecentAwardedDate ?? undefined,
+            };
 
             return (
               <button
@@ -386,22 +411,10 @@ export function AchievementsSection() {
                 type="button"
                 data-nav
                 tabIndex={0}
-                onFocus={() =>
-                  setFocusedDetails({
-                    kind: "achievement",
-                    gameId: g.GameID,
-                    title: g.Title,
-                    consoleName: g.ConsoleName,
-                    imageIcon: g.ImageIcon,
-                    maxPossible: g.MaxPossible,
-                    numAwarded: g.NumAwarded,
-                    numAwardedHardcore: g.NumAwardedHardcore,
-                    highestAwardKind: g.HighestAwardKind ?? undefined,
-                    mostRecentAwardedDate: g.MostRecentAwardedDate ?? undefined,
-                  })
-                }
+                onFocus={() => setFocusedDetails(detailPayload)}
                 onClick={() => {
                   sfx.select();
+                  setFocusedDetails(detailPayload);
                   setDetailsOpen(true);
                 }}
                 className={`vitro-surface ${isMastered ? "mastered-gold-border" : ""}`}

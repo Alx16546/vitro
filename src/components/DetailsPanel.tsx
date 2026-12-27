@@ -32,6 +32,7 @@ export function DetailsPanel() {
   const detailsOpen = useUiStore((s) => s.detailsOpen);
   const setDetailsOpen = useUiStore((s) => s.setDetailsOpen);
   const target = useUiStore((s) => s.focusedDetails);
+  const setFocusedDetails = useUiStore((s) => s.setFocusedDetails);
   const setLaunchingGame = useUiStore((s) => s.setLaunchingGame);
   const setSection = useUiStore((s) => s.setSection);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -61,24 +62,40 @@ export function DetailsPanel() {
       : null;
 
   useEffect(() => {
-    if (detailsOpen) {
-      setRenaming(false);
-      setConfirmRemove(false);
-      setRenameVal(game?.title ?? "");
-      setTimeout(() => focusFirstInScope(), 30);
+    if (detailsOpen && target?.kind === "game" && !game) {
+      setDetailsOpen(false);
     }
-  }, [detailsOpen, game?.id, game?.title]);
+  }, [detailsOpen, target, game, setDetailsOpen]);
+
+  useEffect(() => {
+    if (!detailsOpen) return;
+    setRenaming(false);
+    setConfirmRemove(false);
+    setYtInput("");
+    setRenameVal(game?.title ?? "");
+    const id = setTimeout(() => focusFirstInScope(), 30);
+    return () => clearTimeout(id);
+  }, [detailsOpen, game?.id]);
 
   useEffect(() => {
     if (!detailsOpen || !game || !config.mediaDirs.screenshots) {
       setFolderScreens([]);
       return;
     }
+    let cancelled = false;
     const sanitized = game.title.replace(/[\\/:*?"<>|]/g, "_");
     const base = config.mediaDirs.screenshots.replace(/[\\/]+$/, "");
-    void listMedia([`${base}\\${sanitized}`], "image")
-      .then((files) => setFolderScreens(files.map((f) => f.path)))
-      .catch(() => setFolderScreens([]));
+    const sep = base.includes("\\") ? "\\" : "/";
+    void listMedia([`${base}${sep}${sanitized}`], "image")
+      .then((files) => {
+        if (!cancelled) setFolderScreens(files.map((f) => f.path));
+      })
+      .catch(() => {
+        if (!cancelled) setFolderScreens([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [detailsOpen, game?.id, game?.title, config.mediaDirs.screenshots]);
 
   useEffect(() => {
@@ -309,6 +326,7 @@ export function DetailsPanel() {
                   }
                   sfx.back();
                   removeGame(game.id);
+                  setFocusedDetails(null);
                   setDetailsOpen(false);
                   pushToast({ title: `${t("common.remove")}: ${game.title}`, kind: "info" });
                 }}
@@ -323,6 +341,21 @@ export function DetailsPanel() {
                   className="aero-input"
                   value={renameVal}
                   onChange={(e) => setRenameVal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (renameVal.trim()) {
+                        sfx.select();
+                        updateGame(game.id, { title: renameVal.trim(), customTitle: true });
+                      }
+                      setRenaming(false);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRenaming(false);
+                    }
+                  }}
                 />
                 <button
                   type="button"
@@ -332,7 +365,7 @@ export function DetailsPanel() {
                   onClick={() => {
                     if (renameVal.trim()) {
                       sfx.select();
-                      updateGame(game.id, { title: renameVal.trim() });
+                      updateGame(game.id, { title: renameVal.trim(), customTitle: true });
                     }
                     setRenaming(false);
                   }}
@@ -449,7 +482,7 @@ export function DetailsPanel() {
                   </button>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-                  {[...folderScreens, ...game.media.screenshots].map((s, idx) => (
+                  {Array.from(new Set([...folderScreens, ...game.media.screenshots])).map((s, idx) => (
                     <img
                       key={`${s}-${idx}`}
                       src={resolveMediaSrc(s)}
@@ -523,6 +556,35 @@ export function DetailsPanel() {
                     className="aero-input"
                     value={ytInput}
                     onChange={(e) => setYtInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        let trimmed = ytInput.trim();
+                        if (!trimmed) return;
+                        if (/^(www\.)?(youtube\.com|youtu\.be)\//i.test(trimmed)) {
+                          trimmed = `https://${trimmed}`;
+                        }
+                        let valid = false;
+                        try {
+                          const proto = new URL(trimmed).protocol;
+                          valid = proto === "http:" || proto === "https:";
+                        } catch {
+                          valid = false;
+                        }
+                        if (!valid) {
+                          pushToast({ title: t("details.invalidUrl"), kind: "error" });
+                          return;
+                        }
+                        updateGame(game.id, {
+                          media: {
+                            ...game.media,
+                            youtube: [...game.media.youtube, trimmed],
+                          },
+                        });
+                        setYtInput("");
+                      }
+                    }}
                     placeholder={t("details.youtubePlaceholder")}
                   />
                   <button
@@ -531,8 +593,22 @@ export function DetailsPanel() {
                     tabIndex={0}
                     className="aero-btn"
                     onClick={() => {
-                      const trimmed = ytInput.trim();
+                      let trimmed = ytInput.trim();
                       if (!trimmed) return;
+                      if (/^(www\.)?(youtube\.com|youtu\.be)\//i.test(trimmed)) {
+                        trimmed = `https://${trimmed}`;
+                      }
+                      let valid = false;
+                      try {
+                        const proto = new URL(trimmed).protocol;
+                        valid = proto === "http:" || proto === "https:";
+                      } catch {
+                        valid = false;
+                      }
+                      if (!valid) {
+                        pushToast({ title: t("details.invalidUrl"), kind: "error" });
+                        return;
+                      }
                       updateGame(game.id, {
                         media: {
                           ...game.media,
@@ -681,7 +757,7 @@ export function DetailsPanel() {
             <div style={{ fontSize: 13 }}>
               {t("details.achievementProgress")}:{" "}
               <strong>
-                {target.numAwardedHardcore || target.numAwarded} / {target.maxPossible}
+                {Math.max(target.numAwardedHardcore, target.numAwarded)} / {target.maxPossible}
               </strong>
             </div>
             {target.highestAwardKind === "mastered" && (

@@ -4,18 +4,20 @@ import { MOCK_GAMES } from "../data/mock/games";
 import { PLATFORM_MAP } from "../data/platforms";
 import type { AppConfig, Game } from "../types";
 
-function fnv1a64HexJs(input: string): string {
+const utf8Encoder = new TextEncoder();
+
+export function fnv1a64HexJs(input: string): string {
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
-  const lower = input.toLowerCase();
-  for (let i = 0; i < lower.length; i++) {
-    hash ^= BigInt(lower.charCodeAt(i) & 0xff);
+  const bytes = utf8Encoder.encode(input.toLowerCase());
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
     hash = (hash * prime) & 0xffffffffffffffffn;
   }
   return hash.toString(16).padStart(16, "0");
 }
 
-function cleanRomTitle(raw: string): string {
+export function cleanRomTitle(raw: string): string {
   let out = "";
   let parenDepth = 0;
   let bracketDepth = 0;
@@ -34,12 +36,42 @@ function cleanRomTitle(raw: string): string {
   return collapsed || raw.trim();
 }
 
+function normalizeGame(raw: Game): Game {
+  return {
+    ...raw,
+    collections: Array.isArray(raw.collections) ? raw.collections : [],
+    media: {
+      screenshots: Array.isArray(raw.media?.screenshots) ? raw.media.screenshots : [],
+      art: Array.isArray(raw.media?.art) ? raw.media.art : [],
+      youtube: Array.isArray(raw.media?.youtube) ? raw.media.youtube : [],
+    },
+  };
+}
+
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: Game[] | null = null;
+
+function flushSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (pendingSave) {
+    const snapshot = pendingSave;
+    pendingSave = null;
+    void writeJson("library", snapshot);
+  }
+}
+
 function scheduleSave(games: Game[]) {
+  pendingSave = games;
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    void writeJson("library", games);
-  }, 250);
+  saveTimer = setTimeout(flushSave, 250);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", flushSave);
+  window.addEventListener("pagehide", flushSave);
 }
 
 interface LibraryState {
@@ -56,6 +88,7 @@ interface LibraryState {
   recordLaunch: (id: string) => void;
   recordExited: (id: string, seconds: number) => void;
   toggleGameInCollection: (gameId: string, collectionId: string) => void;
+  removeCollectionFromGames: (collectionId: string) => void;
 }
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
@@ -64,7 +97,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   scanning: false,
 
   async loadLibrary(config) {
-    const saved = await readJson<Game[]>("library");
+    let saved: Game[] | null = null;
+    try {
+      const raw = await readJson<Game[]>("library");
+      saved = Array.isArray(raw) ? raw.filter((g) => g && typeof g === "object" && typeof g.id === "string").map(normalizeGame) : null;
+    } catch {
+      saved = null;
+    }
+
     if (isDesktop()) {
       const mockIds = new Set(MOCK_GAMES.map((m) => m.id));
       const isMockGame = (g: Game) =>
@@ -128,19 +168,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // Merge scanned games with existing user metadata; drop games no longer found
       const mergedScanned = scanned.map((fresh) => {
         const old = prevById.get(fresh.id);
-        if (!old) return fresh;
-        return {
+        if (!old) return normalizeGame(fresh);
+        return normalizeGame({
           ...fresh,
+          title: old.customTitle ? old.title : fresh.title,
+          customTitle: old.customTitle,
           favorite: old.favorite,
           lastPlayed: old.lastPlayed,
           playtimeSec: old.playtimeSec,
           addedAt: old.addedAt || fresh.addedAt,
           manual: old.manual,
+          notes: old.notes,
           collections: old.collections ?? [],
           media: old.media ?? fresh.media,
           coverPath: old.coverPath ?? fresh.coverPath,
           coverUrl: old.coverPath ? old.coverUrl : fresh.coverUrl ?? old.coverUrl,
-        };
+        });
       });
 
       const scannedIds = new Set(mergedScanned.map((g) => g.id));
@@ -156,6 +199,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   addExeGame(path, title) {
     const id = `exe:${fnv1a64HexJs(path)}`;
+    const existing = get().games.find((g) => g.id === id);
+    if (existing) {
+      const updated: Game = { ...existing, title, rawName: title, path, customTitle: true };
+      const next = get().games.map((g) => (g.id === id ? updated : g));
+      set({ games: next });
+      scheduleSave(next);
+      return updated;
+    }
     const game: Game = {
       id,
       title,
@@ -170,10 +221,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       collections: [],
       media: { screenshots: [], art: [], youtube: [] },
     };
-    const exists = get().games.some((g) => g.id === id);
-    const next = exists
-      ? get().games.map((g) => (g.id === id ? { ...g, title, path } : g))
-      : [...get().games, game];
+    const next = [...get().games, game];
     set({ games: next });
     scheduleSave(next);
     return game;
@@ -184,6 +232,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const rawName = fileName.replace(/\.[^.]+$/, "") || fileName;
     const title = cleanRomTitle(rawName);
     const id = `rom:${fnv1a64HexJs(path)}`;
+    const existing = get().games.find((g) => g.id === id);
+    if (existing) {
+      const updated: Game = {
+        ...existing,
+        title: existing.customTitle ? existing.title : title,
+        rawName,
+        platformId,
+        path,
+        manual: true,
+      };
+      const next = get().games.map((g) => (g.id === id ? updated : g));
+      set({ games: next });
+      scheduleSave(next);
+      return updated;
+    }
     const game: Game = {
       id,
       title,
@@ -198,10 +261,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       collections: [],
       media: { screenshots: [], art: [], youtube: [] },
     };
-    const exists = get().games.some((g) => g.id === id);
-    const next = exists
-      ? get().games.map((g) => (g.id === id ? { ...g, title, rawName, platformId, path, manual: true } : g))
-      : [...get().games, game];
+    const next = [...get().games, game];
     set({ games: next });
     scheduleSave(next);
     return game;
@@ -260,6 +320,16 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           : [...g.collections, collectionId],
       };
     });
+    set({ games: next });
+    scheduleSave(next);
+  },
+
+  removeCollectionFromGames(collectionId) {
+    const next = get().games.map((g) =>
+      g.collections.includes(collectionId)
+        ? { ...g, collections: g.collections.filter((c) => c !== collectionId) }
+        : g,
+    );
     set({ games: next });
     scheduleSave(next);
   },

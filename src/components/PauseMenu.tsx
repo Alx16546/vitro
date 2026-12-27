@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { windowControls } from "../api/backend";
-import { setSfxSettings, sfx } from "../audio/sfx";
+import { sfx } from "../audio/sfx";
 import vitroLogo from "../assets/vitro-logo.svg";
 import { focusFirstInScope } from "../nav/spatial";
 import { useConfigStore } from "../stores/configStore";
@@ -21,7 +21,7 @@ export function PauseMenu() {
   const setFocusedDetails = useUiStore((s) => s.setFocusedDetails);
   const setConfirmExitOpen = useUiStore((s) => s.setConfirmExitOpen);
   const audioMuted = useUiStore((s) => s.audioMuted);
-  const setAudioMuted = useUiStore((s) => s.setAudioMuted);
+  const toggleAudioMute = useUiStore((s) => s.toggleAudioMute);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const config = useConfigStore((s) => s.config);
@@ -33,9 +33,9 @@ export function PauseMenu() {
   const rescan = useLibraryStore((s) => s.rescan);
 
   useEffect(() => {
-    if (pauseOpen) {
-      setTimeout(() => focusFirstInScope(), 30);
-    }
+    if (!pauseOpen) return;
+    const id = setTimeout(() => focusFirstInScope(), 30);
+    return () => clearTimeout(id);
   }, [pauseOpen]);
 
   return (
@@ -170,8 +170,9 @@ export function PauseMenu() {
           tabIndex={0}
           className="aero-btn"
           onClick={() => {
-            sfx.select();
-            updateConfig((c) => ({ ...c, sfx: !c.sfx }));
+            const nextSfx = !config.sfx;
+            updateConfig((c) => ({ ...c, sfx: nextSfx }));
+            if (nextSfx) sfx.toggle();
           }}
         >
           {t("pause.sfx")}: {config.sfx ? "ON" : "OFF"}
@@ -228,13 +229,7 @@ export function PauseMenu() {
             data-nav
             tabIndex={0}
             className={audioMuted ? "aero-btn primary" : "aero-btn"}
-            onClick={() => {
-              const next = !audioMuted;
-              setAudioMuted(next);
-              setSfxSettings(!next && config.sfx, config.sfxVolume);
-              usePlayerStore.getState().setMuted(next);
-              if (!next) sfx.toggle();
-            }}
+            onClick={() => toggleAudioMute()}
           >
             {audioMuted ? `🔇 ${t("pause.unmute")}` : `🔊 ${t("pause.mute")}`}
           </button>

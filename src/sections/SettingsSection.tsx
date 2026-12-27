@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { httpGet, isElectron, pickFile, pickFolder, setAutoLaunch } from "../api/backend";
 import vitroLogo from "../assets/vitro-logo.svg";
@@ -9,9 +9,19 @@ import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { usePlayerStore } from "../stores/playerStore";
 import { useUiStore } from "../stores/uiStore";
+import { APP_VERSION } from "../version";
 import type { AppConfig } from "../types";
 
 type SettingsTab = "general" | "qol" | "library" | "ra" | "media" | "news" | "about";
+const SETTINGS_TABS: SettingsTab[] = [
+  "general",
+  "qol",
+  "library",
+  "ra",
+  "media",
+  "news",
+  "about",
+];
 
 export function SettingsSection() {
   const { t } = useTranslation();
@@ -42,6 +52,22 @@ export function SettingsSection() {
   const [confirmReset, setConfirmReset] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    setConfirmReset(false);
+  }, [tab]);
+
+  useEffect(() => {
+    const onSubTab = (ev: Event) => {
+      const delta = (ev as CustomEvent<-1 | 1>).detail || 1;
+      setTab((prev) => {
+        const idx = SETTINGS_TABS.indexOf(prev);
+        return SETTINGS_TABS[(idx + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+      });
+    };
+    window.addEventListener("vitro-subtab", onSubTab);
+    return () => window.removeEventListener("vitro-subtab", onSubTab);
+  }, []);
+
   const installedThemes = THEMES.filter((th) =>
     config.installedThemes.includes(th.id),
   );
@@ -69,27 +95,51 @@ export function SettingsSection() {
     }
   };
 
+  const handleAddFeed = () => {
+    const url = feedUrl.trim();
+    if (!url) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      pushToast({ title: t("settings.invalidFeedUrl"), kind: "error" });
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      pushToast({ title: t("settings.invalidFeedUrl"), kind: "error" });
+      return;
+    }
+    const name = feedName.trim() || parsed.hostname.replace(/^www\./i, "") || url;
+    updateConfig((c) => ({
+      ...c,
+      feeds: [
+        ...c.feeds,
+        { id: `feed-${Date.now()}`, name, url, enabled: true },
+      ],
+    }));
+    setFeedName("");
+    setFeedUrl("");
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {/* Sub-tabs */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {(["general", "qol", "library", "ra", "media", "news", "about"] as const).map(
-          (k) => (
-            <button
-              key={k}
-              type="button"
-              data-nav
-              tabIndex={0}
-              className={tab === k ? "aero-btn primary" : "aero-btn"}
-              onClick={() => {
-                sfx.select();
-                setTab(k);
-              }}
-            >
-              {t(`settings.tabs.${k}`)}
-            </button>
-          ),
-        )}
+        {SETTINGS_TABS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            data-nav
+            tabIndex={0}
+            className={tab === k ? "aero-btn primary" : "aero-btn"}
+            onClick={() => {
+              sfx.select();
+              setTab(k);
+            }}
+          >
+            {t(`settings.tabs.${k}`)}
+          </button>
+        ))}
       </div>
 
       {/* General */}
@@ -303,7 +353,11 @@ export function SettingsSection() {
                   onClick={async () => {
                     const next = !config.launchOnOsStartup;
                     sfx.toggle();
-                    await setAutoLaunch(next);
+                    const ok = await setAutoLaunch(next);
+                    if (!ok) {
+                      pushToast({ title: t("settings.autoLaunchFail"), kind: "warning" });
+                      return;
+                    }
                     updateConfig((c) => ({ ...c, launchOnOsStartup: next }));
                   }}
                 >
@@ -517,7 +571,7 @@ export function SettingsSection() {
                   a.href = url;
                   a.download = `vitro-settings-${new Date().toISOString().slice(0, 10)}.json`;
                   a.click();
-                  URL.revokeObjectURL(url);
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }}
               >
                 ⬇ {t("settings.exportConfig")}
@@ -535,7 +589,9 @@ export function SettingsSection() {
                   try {
                     const txt = await file.text();
                     const parsed = JSON.parse(txt) as Partial<AppConfig>;
-                    if (!parsed || typeof parsed !== "object") throw new Error("Invalid");
+                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                      throw new Error("Invalid");
+                    }
                     importConfig(parsed);
                     sfx.notify();
                     pushToast({ title: t("settings.importSuccess"), kind: "success" });
@@ -652,11 +708,7 @@ export function SettingsSection() {
                   if (dir) {
                     const nextDir = { path: dir, platformId: newRomPlatform };
                     addRomDir(nextDir);
-                    const nextConfig = {
-                      ...config,
-                      romDirs: [...config.romDirs, nextDir],
-                    };
-                    const count = await rescan(nextConfig);
+                    const count = await rescan(useConfigStore.getState().config);
                     pushToast({ title: t("settings.scanDone", { count }), kind: "success" });
                   }
                 }}
@@ -742,7 +794,15 @@ export function SettingsSection() {
                     { name: "Executable", extensions: ["exe"] },
                   ]);
                   if (exe) {
-                    setEmulator(emuPlatform, { ...currentEmu, exePath: exe });
+                    const cur =
+                      useConfigStore.getState().config.emulators[emuPlatform] ?? {
+                        exePath: "",
+                        args: "",
+                      };
+                    setEmulator(emuPlatform, {
+                      exePath: exe,
+                      args: cur.args || '"{rom}"',
+                    });
                   }
                 }}
               >
@@ -893,13 +953,24 @@ export function SettingsSection() {
                   onClick={async () => {
                     const dir = await pickFolder();
                     if (dir) {
-                      updateConfig((c) => ({
-                        ...c,
-                        mediaDirs: {
-                          ...c.mediaDirs,
-                          [kind]: [...c.mediaDirs[kind], dir],
-                        },
-                      }));
+                      const trimmed = dir.trim();
+                      updateConfig((c) => {
+                        const existing = c.mediaDirs[kind];
+                        if (
+                          existing.some(
+                            (d) => d.trim().toLowerCase() === trimmed.toLowerCase(),
+                          )
+                        ) {
+                          return c;
+                        }
+                        return {
+                          ...c,
+                          mediaDirs: {
+                            ...c.mediaDirs,
+                            [kind]: [...existing, trimmed],
+                          },
+                        };
+                      });
                     }
                   }}
                 >
@@ -993,6 +1064,13 @@ export function SettingsSection() {
               style={{ flex: 1, minWidth: 200 }}
               value={feedUrl}
               onChange={(e) => setFeedUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleAddFeed();
+                }
+              }}
               placeholder={t("settings.feedUrl")}
             />
             <button
@@ -1000,23 +1078,7 @@ export function SettingsSection() {
               data-nav
               tabIndex={0}
               className="aero-btn primary"
-              onClick={() => {
-                if (!feedName.trim() || !feedUrl.trim()) return;
-                updateConfig((c) => ({
-                  ...c,
-                  feeds: [
-                    ...c.feeds,
-                    {
-                      id: `feed-${Date.now()}`,
-                      name: feedName.trim(),
-                      url: feedUrl.trim(),
-                      enabled: true,
-                    },
-                  ],
-                }));
-                setFeedName("");
-                setFeedUrl("");
-              }}
+              onClick={handleAddFeed}
             >
               + {t("settings.addFeed")}
             </button>
@@ -1087,7 +1149,7 @@ export function SettingsSection() {
                 boxShadow: "0 4px 16px var(--accent-glow)",
               }}
             />
-            <h2 style={{ margin: 0 }}>{t("settings.aboutTitle")} v1.0.0</h2>
+            <h2 style={{ margin: 0 }}>{t("settings.aboutTitle")} v{APP_VERSION}</h2>
             <span className="soft-badge">{t("app.freeBadge")}</span>
           </div>
           <p style={{ margin: 0, opacity: 0.9, maxWidth: 640 }}>{t("settings.aboutDesc")}</p>

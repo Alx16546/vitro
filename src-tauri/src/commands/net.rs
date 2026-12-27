@@ -7,7 +7,7 @@ pub async fn http_get(url: String) -> Result<String, String> {
     }
 
     let client = reqwest::Client::builder()
-        .user_agent("Vitro/0.1")
+        .user_agent("Vitro/1.1.0")
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))?;

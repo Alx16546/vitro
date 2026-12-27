@@ -49,9 +49,15 @@ export function StartupWizard() {
   const visible = open && !bootSplashVisible;
 
   useEffect(() => {
-    if (visible) {
-      setTimeout(() => focusFirstInScope(), 40);
+    if (open) {
+      setStep(1);
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const id = setTimeout(() => focusFirstInScope(), 40);
+    return () => clearTimeout(id);
   }, [visible, step]);
 
   const finishWizard = async (applyActions: boolean) => {
@@ -348,9 +354,11 @@ export function StartupWizard() {
                       data-nav
                       tabIndex={0}
                       className={config.sfx ? "aero-btn primary" : "aero-btn"}
-                      onClick={() =>
-                        updateConfig((c) => ({ ...c, sfx: !c.sfx }))
-                      }
+                      onClick={() => {
+                        const nextSfx = !config.sfx;
+                        updateConfig((c) => ({ ...c, sfx: nextSfx }));
+                        if (nextSfx) sfx.toggle();
+                      }}
                     >
                       {t("settings.sfx")}: {config.sfx ? t("common.on") : t("common.off")}
                     </button>
@@ -515,7 +523,15 @@ export function StartupWizard() {
                             { name: "Executable", extensions: ["exe"] },
                           ]);
                           if (exe) {
-                            setEmulator(emuPlatform, { ...currentEmu, exePath: exe });
+                            const cur =
+                              useConfigStore.getState().config.emulators[emuPlatform] ?? {
+                                exePath: "",
+                                args: "",
+                              };
+                            setEmulator(emuPlatform, {
+                              exePath: exe,
+                              args: cur.args || '"{rom}"',
+                            });
                           }
                         }}
                       >
@@ -589,7 +605,11 @@ export function StartupWizard() {
                         onClick={async () => {
                           const next = !config.launchOnOsStartup;
                           sfx.toggle();
-                          await setAutoLaunch(next);
+                          const ok = await setAutoLaunch(next);
+                          if (!ok) {
+                            pushToast({ title: t("settings.autoLaunchFail"), kind: "warning" });
+                            return;
+                          }
                           updateConfig((c) => ({ ...c, launchOnOsStartup: next }));
                         }}
                       >

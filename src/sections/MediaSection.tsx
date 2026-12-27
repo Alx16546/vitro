@@ -47,16 +47,75 @@ export function MediaSection() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     if (mediaDirs.music.length > 0) {
-      void listMedia(mediaDirs.music, "audio").then(setTracks).catch(() => {});
+      void listMedia(mediaDirs.music, "audio")
+        .then((files) => {
+          if (!cancelled) setTracks(files);
+        })
+        .catch(() => {
+          if (!cancelled) setTracks([]);
+        });
+    } else {
+      setTracks([]);
     }
     if (mediaDirs.photos.length > 0) {
-      void listMedia(mediaDirs.photos, "image").then(setPhotos).catch(() => {});
+      void listMedia(mediaDirs.photos, "image")
+        .then((files) => {
+          if (!cancelled) setPhotos(files);
+        })
+        .catch(() => {
+          if (!cancelled) setPhotos([]);
+        });
+    } else {
+      setPhotos([]);
     }
     if (mediaDirs.videos.length > 0) {
-      void listMedia(mediaDirs.videos, "video").then(setVideos).catch(() => {});
+      void listMedia(mediaDirs.videos, "video")
+        .then((files) => {
+          if (!cancelled) setVideos(files);
+        })
+        .catch(() => {
+          if (!cancelled) setVideos([]);
+        });
+    } else {
+      setVideos([]);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [mediaDirs.music, mediaDirs.photos, mediaDirs.videos, setTracks]);
+
+  useEffect(() => {
+    if (!lightboxPhoto && !activeVideo) return;
+    const closeActive = () => {
+      if (activeVideo) {
+        setActiveVideo(null);
+      } else if (lightboxPhoto) {
+        setLightboxPhoto(null);
+      }
+    };
+    const onBack = () => closeActive();
+    const onEscape = (ev: Event) => {
+      ev.preventDefault();
+      sfx.back();
+      closeActive();
+    };
+    window.addEventListener("vitro-back", onBack);
+    window.addEventListener("vitro-escape", onEscape);
+    return () => {
+      window.removeEventListener("vitro-back", onBack);
+      window.removeEventListener("vitro-escape", onEscape);
+    };
+  }, [lightboxPhoto, activeVideo]);
+
+  useEffect(() => {
+    if (!activeVideo) return;
+    usePlayerStore.getState().pauseForGame();
+    return () => {
+      usePlayerStore.getState().resumeAfterGame();
+    };
+  }, [activeVideo]);
 
   const dirsForTab =
     tab === "music"
@@ -135,7 +194,15 @@ export function MediaSection() {
             }}
           >
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button type="button" data-nav tabIndex={0} className="aero-btn" onClick={prevTrack}>
+              <button
+                type="button"
+                data-nav
+                tabIndex={0}
+                className="aero-btn"
+                disabled={tracks.length === 0}
+                style={{ opacity: tracks.length === 0 ? 0.5 : 1 }}
+                onClick={prevTrack}
+              >
                 ⏮ {t("media.prev")}
               </button>
               <button
@@ -143,11 +210,21 @@ export function MediaSection() {
                 data-nav
                 tabIndex={0}
                 className="aero-btn primary"
+                disabled={tracks.length === 0}
+                style={{ opacity: tracks.length === 0 ? 0.5 : 1 }}
                 onClick={togglePlay}
               >
                 {playing ? `⏸ ${t("media.pause")}` : `▶ ${t("media.play")}`}
               </button>
-              <button type="button" data-nav tabIndex={0} className="aero-btn" onClick={nextTrack}>
+              <button
+                type="button"
+                data-nav
+                tabIndex={0}
+                className="aero-btn"
+                disabled={tracks.length === 0}
+                style={{ opacity: tracks.length === 0 ? 0.5 : 1 }}
+                onClick={nextTrack}
+              >
                 ⏭ {t("media.next")}
               </button>
               <button
@@ -328,6 +405,7 @@ export function MediaSection() {
           <img
             src={resolveMediaSrc(lightboxPhoto.path)}
             alt={lightboxPhoto.name}
+            onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: "90vw", maxHeight: "78vh", borderRadius: 14 }}
           />
           <button
@@ -335,7 +413,10 @@ export function MediaSection() {
             data-nav
             tabIndex={0}
             className="aero-btn"
-            onClick={() => setLightboxPhoto(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxPhoto(null);
+            }}
           >
             {t("details.close")}
           </button>
@@ -358,11 +439,13 @@ export function MediaSection() {
             padding: 24,
             gap: 12,
           }}
+          onClick={() => setActiveVideo(null)}
         >
           <video
             src={resolveMediaSrc(activeVideo.path)}
             controls
             autoPlay
+            onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: "88vw", maxHeight: "75vh", borderRadius: 14 }}
           />
           <button
@@ -370,7 +453,10 @@ export function MediaSection() {
             data-nav
             tabIndex={0}
             className="aero-btn"
-            onClick={() => setActiveVideo(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveVideo(null);
+            }}
           >
             {t("details.close")}
           </button>

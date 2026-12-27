@@ -31,6 +31,9 @@ function ensureAudio(): HTMLAudioElement | null {
     audioEl.addEventListener("ended", () => {
       usePlayerStore.getState().next();
     });
+    audioEl.addEventListener("error", () => {
+      usePlayerStore.setState({ playing: false });
+    });
   }
   return audioEl;
 }
@@ -45,11 +48,40 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   muted: false,
 
   setTracks(tracks) {
-    set({ tracks });
+    const { tracks: prevTracks, currentIndex } = get();
+    if (tracks.length === 0) {
+      const el = ensureAudio();
+      if (el) {
+        el.pause();
+        el.removeAttribute("src");
+        el.load?.();
+      }
+      set({ tracks: [], currentIndex: -1, playing: false, pausedByGame: false });
+      return;
+    }
+
+    if (currentIndex >= 0 && currentIndex < prevTracks.length) {
+      const prevPath = prevTracks[currentIndex].path;
+      const mapped = tracks.findIndex((tr) => tr.path === prevPath);
+      if (mapped >= 0) {
+        set({ tracks, currentIndex: mapped });
+        return;
+      }
+      const el = ensureAudio();
+      if (el) {
+        el.pause();
+        el.removeAttribute("src");
+        el.load?.();
+      }
+      set({ tracks, currentIndex: -1, playing: false, pausedByGame: false });
+      return;
+    }
+
+    set({ tracks, currentIndex: -1 });
   },
 
   playTrack(index) {
-    const { tracks, volume } = get();
+    const { tracks, volume, muted } = get();
     if (index < 0 || index >= tracks.length) return;
     const el = ensureAudio();
     if (!el) return;
@@ -57,16 +89,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (!src) return;
     el.src = src;
     el.volume = volume;
-    el.muted = get().muted;
-    void el.play().catch(() => {});
+    el.muted = muted;
     set({ currentIndex: index, playing: true, pausedByGame: false });
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      void playPromise.catch(() => {
+        set({ playing: false });
+      });
+    }
   },
 
   togglePlay() {
     const el = ensureAudio();
     const { playing, tracks, currentIndex } = get();
-    if (!el) return;
-    if (currentIndex === -1 && tracks.length > 0) {
+    if (!el || tracks.length === 0) return;
+    if (currentIndex < 0 || currentIndex >= tracks.length) {
       get().playTrack(0);
       return;
     }
@@ -74,24 +111,38 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       el.pause();
       set({ playing: false });
     } else {
-      void el.play().catch(() => {});
-      set({ playing: true });
+      set({ playing: true, pausedByGame: false });
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        void playPromise.catch(() => {
+          set({ playing: false });
+        });
+      }
     }
   },
 
   next() {
     const { tracks, currentIndex, shuffle } = get();
     if (tracks.length === 0) return;
-    const nextIdx = shuffle
-      ? Math.floor(Math.random() * tracks.length)
-      : (currentIndex + 1) % tracks.length;
+    let nextIdx: number;
+    if (shuffle && tracks.length > 1) {
+      nextIdx = currentIndex;
+      while (nextIdx === currentIndex) {
+        nextIdx = Math.floor(Math.random() * tracks.length);
+      }
+    } else {
+      nextIdx = (currentIndex + 1) % tracks.length;
+    }
     get().playTrack(nextIdx);
   },
 
   prev() {
     const { tracks, currentIndex } = get();
     if (tracks.length === 0) return;
-    const prevIdx = (currentIndex - 1 + tracks.length) % tracks.length;
+    const prevIdx =
+      currentIndex <= 0
+        ? tracks.length - 1
+        : (currentIndex - 1 + tracks.length) % tracks.length;
     get().playTrack(prevIdx);
   },
 
@@ -116,10 +167,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   resumeAfterGame() {
     const el = ensureAudio();
-    const { pausedByGame } = get();
-    if (!el || !pausedByGame) return;
-    void el.play().catch(() => {});
+    const { pausedByGame, tracks, currentIndex } = get();
+    if (!el || !pausedByGame || tracks.length === 0 || currentIndex < 0) return;
     set({ playing: true, pausedByGame: false });
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      void playPromise.catch(() => {
+        set({ playing: false });
+      });
+    }
   },
 
   setMuted(muted) {

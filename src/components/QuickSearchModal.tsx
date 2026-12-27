@@ -2,11 +2,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { windowControls } from "../api/backend";
-import { setSfxSettings, sfx } from "../audio/sfx";
+import { sfx } from "../audio/sfx";
 import { PLATFORM_MAP } from "../data/platforms";
 import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
-import { usePlayerStore } from "../stores/playerStore";
 import { SECTIONS, useUiStore } from "../stores/uiStore";
 import type { Game, SectionId } from "../types";
 import { GameCover } from "./GameCover";
@@ -34,7 +33,7 @@ export function QuickSearchModal() {
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setStartupWizardOpen = useUiStore((s) => s.setStartupWizardOpen);
   const audioMuted = useUiStore((s) => s.audioMuted);
-  const setAudioMuted = useUiStore((s) => s.setAudioMuted);
+  const toggleAudioMute = useUiStore((s) => s.toggleAudioMute);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const games = useLibraryStore((s) => s.games);
@@ -45,14 +44,23 @@ export function QuickSearchModal() {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setSelectedIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 30);
-    }
+    if (!open) return;
+    setQuery("");
+    setSelectedIdx(0);
+    const id = setTimeout(() => inputRef.current?.focus(), 30);
+    return () => clearTimeout(id);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>(
+      `[data-search-idx="${selectedIdx}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, selectedIdx]);
 
   const entries = useMemo<SearchEntry[]>(() => {
     const q = query.trim().toLowerCase();
@@ -128,10 +136,7 @@ export function QuickSearchModal() {
         label: t("search.actionMute"),
         icon: audioMuted ? "🔊" : "🔇",
         run: () => {
-          const nextMuted = !audioMuted;
-          setAudioMuted(nextMuted);
-          setSfxSettings(!nextMuted && config.sfx, config.sfxVolume);
-          usePlayerStore.getState().setMuted(nextMuted);
+          toggleAudioMute();
           setOpen(false);
         },
       },
@@ -174,7 +179,7 @@ export function QuickSearchModal() {
     setFocusedDetails,
     setLaunchingGame,
     setUiStyle,
-    setAudioMuted,
+    toggleAudioMute,
     setShortcutsOpen,
     setStartupWizardOpen,
   ]);
@@ -296,6 +301,7 @@ export function QuickSearchModal() {
             </div>
 
             <div
+              ref={listRef}
               style={{
                 overflowY: "auto",
                 padding: 12,
@@ -325,6 +331,7 @@ export function QuickSearchModal() {
                     return (
                       <div
                         key={entry.id}
+                        data-search-idx={idx}
                         style={{
                           display: "flex",
                           alignItems: "center",
@@ -388,6 +395,7 @@ export function QuickSearchModal() {
                     return (
                       <button
                         key={entry.id}
+                        data-search-idx={idx}
                         type="button"
                         data-nav
                         tabIndex={0}
@@ -418,6 +426,7 @@ export function QuickSearchModal() {
                   return (
                     <button
                       key={entry.id}
+                      data-search-idx={idx}
                       type="button"
                       data-nav
                       tabIndex={0}

@@ -24,9 +24,11 @@ export function ToastContainer() {
           const accentColor =
             toast.kind === "error"
               ? "#ff5c7c"
-              : toast.kind === "success"
-                ? "#48f097"
-                : "var(--accent)";
+              : toast.kind === "warning"
+                ? "#fbbf24"
+                : toast.kind === "success"
+                  ? "#48f097"
+                  : "var(--accent)";
           return (
             <motion.div
               key={toast.id}

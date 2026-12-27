@@ -27,6 +27,9 @@ pub fn launch_game(
                 .steam_app_id
                 .as_deref()
                 .ok_or_else(|| "Missing Steam AppID".to_string())?;
+            if appid.is_empty() || !appid.chars().all(|c| c.is_ascii_digit()) {
+                return Err(format!("Invalid Steam AppID: {}", appid));
+            }
             let url = format!("steam://rungameid/{}", appid);
             open::that(url).map_err(|e| format!("Failed to launch Steam game: {}", e))?;
             Ok(())
@@ -137,4 +140,39 @@ pub fn launch_game(
         }
         other => Err(format!("Unsupported game source: {}", other)),
     }
+}
+
+#[tauri::command]
+pub fn reveal_in_folder(target_path: String) -> Result<(), String> {
+    let trimmed = target_path.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let path = Path::new(trimmed);
+    if path.exists() {
+        #[cfg(windows)]
+        {
+            Command::new("explorer")
+                .arg(format!("/select,{}", trimmed))
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+            return Ok(());
+        }
+        #[cfg(not(windows))]
+        {
+            let target = if path.is_dir() {
+                path
+            } else {
+                path.parent().unwrap_or(path)
+            };
+            open::that(target).map_err(|e| format!("Failed to reveal path: {}", e))?;
+            return Ok(());
+        }
+    }
+    if let Some(parent) = path.parent() {
+        if parent.exists() {
+            open::that(parent).map_err(|e| format!("Failed to open parent folder: {}", e))?;
+        }
+    }
+    Ok(())
 }

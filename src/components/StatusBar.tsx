@@ -1,7 +1,7 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { windowControls } from "../api/backend";
-import { setSfxSettings, sfx } from "../audio/sfx";
+import { sfx } from "../audio/sfx";
 import vitroLogo from "../assets/vitro-logo.svg";
 import { useConfigStore } from "../stores/configStore";
 import { LiquidIcon } from "./LiquidIcon";
@@ -14,8 +14,6 @@ export const StatusBar = memo(function StatusBar() {
   const showClock = useConfigStore((s) => s.config.showClock);
   const playerName = useConfigStore((s) => s.config.playerName);
   const confirmOnExit = useConfigStore((s) => s.config.confirmOnExit);
-  const sfxEnabled = useConfigStore((s) => s.config.sfx);
-  const sfxVolume = useConfigStore((s) => s.config.sfxVolume);
 
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString([], {
@@ -35,13 +33,28 @@ export const StatusBar = memo(function StatusBar() {
   const setConfirmExitOpen = useUiStore((s) => s.setConfirmExitOpen);
   const gamepadConnected = useUiStore((s) => s.gamepadConnected);
   const audioMuted = useUiStore((s) => s.audioMuted);
-  const setAudioMuted = useUiStore((s) => s.setAudioMuted);
+  const toggleAudioMute = useUiStore((s) => s.toggleAudioMute);
 
   const tracks = usePlayerStore((s) => s.tracks);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playing = usePlayerStore((s) => s.playing);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const nextTrack = usePlayerStore((s) => s.next);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (
+        notifContainerRef.current &&
+        !notifContainerRef.current.contains(e.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [notificationsOpen, setNotificationsOpen]);
 
   useEffect(() => {
     const updateClock = () =>
@@ -74,7 +87,7 @@ export const StatusBar = memo(function StatusBar() {
         WebkitAppRegion: "drag",
       } as React.CSSProperties}
       onMouseDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) return;
+        if ((e.target as HTMLElement).closest("button, [data-nav-scope]")) return;
         void windowControls.startDragging();
       }}
     >
@@ -129,7 +142,8 @@ export const StatusBar = memo(function StatusBar() {
               gap: 8,
               fontSize: 12,
               maxWidth: 260,
-            }}
+              WebkitAppRegion: "no-drag",
+            } as React.CSSProperties}
           >
             <button
               type="button"
@@ -185,7 +199,10 @@ export const StatusBar = memo(function StatusBar() {
       </div>
 
       {/* Right: Online friends, notifications bell, clock, window controls */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}>
+      <div
+        ref={notifContainerRef}
+        style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}
+      >
         <button
           type="button"
           data-nav
@@ -208,13 +225,7 @@ export const StatusBar = memo(function StatusBar() {
           className={audioMuted ? "aero-btn primary" : "aero-btn"}
           style={{ padding: "4px 9px", fontSize: 12 }}
           title={audioMuted ? t("pause.unmute") : t("pause.mute")}
-          onClick={() => {
-            const next = !audioMuted;
-            setAudioMuted(next);
-            setSfxSettings(!next && sfxEnabled, sfxVolume);
-            usePlayerStore.getState().setMuted(next);
-            if (!next) sfx.toggle();
-          }}
+          onClick={() => toggleAudioMute()}
         >
           {audioMuted ? "🔇" : "🔊"}
         </button>
@@ -373,7 +384,8 @@ export const StatusBar = memo(function StatusBar() {
               flexDirection: "column",
               gap: 10,
               zIndex: 60,
-            }}
+              WebkitAppRegion: "no-drag",
+            } as React.CSSProperties}
           >
             <div
               style={{

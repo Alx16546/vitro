@@ -37,6 +37,7 @@ pub fn run() {
             commands::steam::scan_steam,
             commands::roms::scan_roms,
             commands::launch::launch_game,
+            commands::launch::reveal_in_folder,
             commands::media::list_media,
             commands::net::http_get,
             commands::art::cache_art,

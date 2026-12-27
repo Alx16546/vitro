@@ -167,6 +167,9 @@ export const Background = memo(function Background() {
       sunbeamGrad = sGrad;
     };
 
+    let initialized = false;
+    let drawFrameRef: ((now: number) => void) | null = null;
+
     const syncSize = () => {
       if (!canvas) return;
       dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -189,6 +192,9 @@ export const Background = memo(function Background() {
         waveX[i] = i * step;
       }
       rebuildGradients();
+      if (initialized && !animate && drawFrameRef) {
+        drawFrameRef(performance.now());
+      }
     };
 
     syncSize();
@@ -347,6 +353,8 @@ export const Background = memo(function Background() {
     };
     document.addEventListener("visibilitychange", onVisibility);
 
+    drawFrameRef = drawFrame;
+    initialized = true;
     drawFrame(lastTs);
 
     return () => {

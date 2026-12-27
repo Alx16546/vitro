@@ -1,8 +1,6 @@
 import { windowControls } from "../api/backend";
-import { setSfxSettings, sfx } from "../audio/sfx";
-import { useConfigStore } from "../stores/configStore";
+import { sfx } from "../audio/sfx";
 import { useLibraryStore } from "../stores/libraryStore";
-import { usePlayerStore } from "../stores/playerStore";
 import { useUiStore } from "../stores/uiStore";
 import { focusFirstInScope, moveSpatialFocus, type NavDir } from "./spatial";
 
@@ -15,6 +13,17 @@ function isTextInput(el: Element | null): boolean {
     return !["button", "submit", "checkbox", "radio", "range"].includes(type);
   }
   return (el as HTMLElement).isContentEditable;
+}
+
+function hasBlockingModal(ui: ReturnType<typeof useUiStore.getState>): boolean {
+  return (
+    ui.startupWizardOpen ||
+    ui.confirmExitOpen ||
+    ui.quickSearchOpen ||
+    ui.shortcutsOpen ||
+    ui.pauseOpen ||
+    ui.quickChatOpen
+  );
 }
 
 function handleConfirm() {
@@ -69,18 +78,9 @@ function handleBack() {
   window.dispatchEvent(new CustomEvent("vitro-back"));
 }
 
-function toggleGlobalMute() {
-  const ui = useUiStore.getState();
-  const cfg = useConfigStore.getState().config;
-  const nextMuted = !ui.audioMuted;
-  ui.setAudioMuted(nextMuted);
-  setSfxSettings(!nextMuted && cfg.sfx, cfg.sfxVolume);
-  usePlayerStore.getState().setMuted(nextMuted);
-  if (!nextMuted) sfx.toggle();
-}
-
 function handleFavorite() {
   const ui = useUiStore.getState();
+  if (hasBlockingModal(ui)) return;
   if (ui.focusedDetails?.kind === "game") {
     sfx.select();
     useLibraryStore.getState().toggleFavorite(ui.focusedDetails.gameId);
@@ -89,7 +89,7 @@ function handleFavorite() {
 
 function handleDetails() {
   const ui = useUiStore.getState();
-  if (ui.pauseOpen) return;
+  if (hasBlockingModal(ui)) return;
   if (ui.detailsOpen) {
     sfx.back();
     ui.setDetailsOpen(false);
@@ -101,6 +101,7 @@ function handleDetails() {
 
 function handlePanelStep(delta: -1 | 1) {
   const ui = useUiStore.getState();
+  if (hasBlockingModal(ui) || ui.detailsOpen) return;
   sfx.move();
   if (ui.section === "home") {
     ui.cycleHomePanel(delta);
@@ -124,6 +125,8 @@ export function attachGlobalInput(): () => void {
       return;
     }
 
+    if (e.defaultPrevented) return;
+
     const typing = isTextInput(document.activeElement);
 
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -135,7 +138,7 @@ export function attachGlobalInput(): () => void {
     }
 
     if (e.key === "F1") {
-      if (uiState.startupWizardOpen) return;
+      if (uiState.startupWizardOpen || uiState.confirmExitOpen) return;
       e.preventDefault();
       sfx.select();
       uiState.setShortcutsOpen(!uiState.shortcutsOpen);
@@ -170,6 +173,9 @@ export function attachGlobalInput(): () => void {
         sfx.back();
         ui.setNotificationsOpen(false);
       } else if (!ui.startupWizardOpen) {
+        const escapeEv = new CustomEvent("vitro-escape", { cancelable: true });
+        window.dispatchEvent(escapeEv);
+        if (escapeEv.defaultPrevented) return;
         if (ui.pauseOpen) sfx.back();
         else sfx.select();
         ui.setPauseOpen(!ui.pauseOpen);
@@ -178,16 +184,20 @@ export function attachGlobalInput(): () => void {
     }
 
     if (typing) {
-      // Allow left/right/Enter/Backspace inside text inputs
-      if (e.key === "ArrowUp") {
+      const tag = document.activeElement?.tagName;
+      if (
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT" &&
+        !uiState.quickSearchOpen &&
+        (e.key === "ArrowUp" || e.key === "ArrowDown")
+      ) {
         e.preventDefault();
-        moveDir("up");
-      } else if (e.key === "ArrowDown") {
-        e.preventDefault();
-        moveDir("down");
+        moveDir(e.key === "ArrowUp" ? "up" : "down");
       }
       return;
     }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     switch (e.key) {
       case "ArrowUp":
@@ -221,42 +231,51 @@ export function attachGlobalInput(): () => void {
         handleBack();
         break;
       case "q":
-      case "Q":
+      case "Q": {
+        if (hasBlockingModal(uiState)) break;
         e.preventDefault();
         sfx.move();
         useUiStore.getState().cycleSection(-1);
         break;
+      }
       case "e":
-      case "E":
+      case "E": {
+        if (hasBlockingModal(uiState)) break;
         e.preventDefault();
         sfx.move();
         useUiStore.getState().cycleSection(1);
         break;
+      }
       case "z":
       case "Z":
       case "PageUp":
+        if (hasBlockingModal(uiState) || uiState.detailsOpen) break;
         e.preventDefault();
         handlePanelStep(-1);
         break;
       case "c":
       case "C":
       case "PageDown":
+        if (hasBlockingModal(uiState) || uiState.detailsOpen) break;
         e.preventDefault();
         handlePanelStep(1);
         break;
       case "i":
       case "I":
       case "Tab":
+        if (hasBlockingModal(uiState)) break;
         e.preventDefault();
         handleDetails();
         break;
       case "f":
       case "F":
+        if (hasBlockingModal(uiState)) break;
         e.preventDefault();
         handleFavorite();
         break;
       case "n":
       case "N": {
+        if (hasBlockingModal(uiState)) break;
         e.preventDefault();
         const ui = useUiStore.getState();
         sfx.select();
@@ -272,7 +291,7 @@ export function attachGlobalInput(): () => void {
         break;
       }
       case "?": {
-        if (!uiState.startupWizardOpen) {
+        if (!uiState.startupWizardOpen && !uiState.confirmExitOpen) {
           e.preventDefault();
           sfx.select();
           uiState.setShortcutsOpen(!uiState.shortcutsOpen);
@@ -282,7 +301,7 @@ export function attachGlobalInput(): () => void {
       case "m":
       case "M": {
         e.preventDefault();
-        toggleGlobalMute();
+        useUiStore.getState().toggleAudioMute();
         break;
       }
     }
@@ -304,37 +323,38 @@ export function attachGlobalInput(): () => void {
     if (pad) {
       const pressed = pad.buttons.map((b) => b.pressed || b.value > 0.55);
       const justPressed = (idx: number) => pressed[idx] && !prevButtons[idx];
+      const ui = useUiStore.getState();
 
-      if (useUiStore.getState().bootSplashVisible) {
+      if (ui.bootSplashVisible) {
         if (pressed.some((p, i) => p && !prevButtons[i])) {
-          useUiStore.getState().setBootSplashVisible(false);
+          ui.setBootSplashVisible(false);
         }
         prevButtons = pressed;
         rafId = requestAnimationFrame(pollGamepad);
         return;
       }
 
+      const blocked = hasBlockingModal(ui);
+
       if (justPressed(0)) handleConfirm();
       if (justPressed(1)) handleBack();
-      if (justPressed(2)) handleFavorite();
-      if (justPressed(3)) handleDetails();
-      if (justPressed(4)) {
+      if (justPressed(2) && !blocked) handleFavorite();
+      if (justPressed(3) && !blocked) handleDetails();
+      if (justPressed(4) && !blocked) {
         sfx.move();
         useUiStore.getState().cycleSection(-1);
       }
-      if (justPressed(5)) {
+      if (justPressed(5) && !blocked) {
         sfx.move();
         useUiStore.getState().cycleSection(1);
       }
-      if (justPressed(6)) handlePanelStep(-1);
-      if (justPressed(7)) handlePanelStep(1);
-      if (justPressed(8)) {
-        const ui = useUiStore.getState();
+      if (justPressed(6) && !blocked && !ui.detailsOpen) handlePanelStep(-1);
+      if (justPressed(7) && !blocked && !ui.detailsOpen) handlePanelStep(1);
+      if (justPressed(8) && !blocked) {
         sfx.select();
         ui.setNotificationsOpen(!ui.notificationsOpen);
       }
-      if (justPressed(9)) {
-        const ui = useUiStore.getState();
+      if (justPressed(9) && !ui.startupWizardOpen && !ui.confirmExitOpen) {
         if (ui.pauseOpen) sfx.back();
         else sfx.select();
         ui.setPauseOpen(!ui.pauseOpen);

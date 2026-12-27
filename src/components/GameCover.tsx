@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { cacheArt, isDesktop, resolveMediaSrc } from "../api/backend";
 import { getLibretroCoverUrl, PLATFORM_MAP } from "../data/platforms";
 import type { Game } from "../types";
@@ -15,15 +15,19 @@ export const GameCover = memo(function GameCover({ game, style, className }: Gam
   );
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const prevUrlRef = useRef<string | undefined>(resolvedUrl);
 
   useEffect(() => {
     let cancelled = false;
     setFailed(false);
-    setLoaded(false);
 
     const direct = resolveMediaSrc(game.coverPath) ?? game.coverUrl;
     if (direct) {
-      setResolvedUrl(direct);
+      setResolvedUrl((prev) => {
+        if (prev !== direct) setLoaded(false);
+        return direct;
+      });
       return;
     }
 
@@ -34,14 +38,21 @@ export const GameCover = memo(function GameCover({ game, style, className }: Gam
           cacheArt(libretroUrl, game.id)
             .then((localPath) => {
               if (!cancelled) {
-                setResolvedUrl(resolveMediaSrc(localPath));
+                const nextUrl = resolveMediaSrc(localPath);
+                setResolvedUrl((prev) => {
+                  if (prev !== nextUrl) setLoaded(false);
+                  return nextUrl;
+                });
               }
             })
             .catch(() => {
               if (!cancelled) setFailed(true);
             });
         } else {
-          setResolvedUrl(libretroUrl);
+          setResolvedUrl((prev) => {
+            if (prev !== libretroUrl) setLoaded(false);
+            return libretroUrl;
+          });
         }
         return () => {
           cancelled = true;
@@ -54,6 +65,17 @@ export const GameCover = memo(function GameCover({ game, style, className }: Gam
       cancelled = true;
     };
   }, [game.id, game.coverPath, game.coverUrl, game.platformId, game.rawName, game.source]);
+
+  useEffect(() => {
+    if (prevUrlRef.current !== resolvedUrl) {
+      prevUrlRef.current = resolvedUrl;
+      setLoaded(false);
+    }
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [resolvedUrl]);
 
   const platform = PLATFORM_MAP[game.platformId];
   const [c1, c2] = platform?.gradient ?? ["#1b9ce5", "#0c4f8a"];
@@ -142,6 +164,7 @@ export const GameCover = memo(function GameCover({ game, style, className }: Gam
         />
       )}
       <img
+        ref={imgRef}
         src={resolvedUrl}
         alt={game.title}
         loading="lazy"

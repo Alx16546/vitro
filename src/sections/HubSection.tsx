@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sfx } from "../audio/sfx";
 import { LiquidIcon } from "../components/LiquidIcon";
@@ -14,6 +14,18 @@ export function HubSection() {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const [downloads, setDownloads] = useState<Record<string, number>>({});
+  const timersRef = useRef<Set<ReturnType<typeof setInterval>>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const timers = timersRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const id of timers) clearInterval(id);
+      timers.clear();
+    };
+  }, []);
 
   const startInstall = (item: HubItem) => {
     if (downloads[item.id] !== undefined && downloads[item.id] < 100) return;
@@ -22,10 +34,16 @@ export function HubSection() {
     setDownloads((prev) => ({ ...prev, [item.id]: progress }));
 
     const timer = setInterval(() => {
+      if (!mountedRef.current) {
+        clearInterval(timer);
+        timersRef.current.delete(timer);
+        return;
+      }
       progress = Math.min(100, progress + 40);
       setDownloads((prev) => ({ ...prev, [item.id]: progress }));
       if (progress >= 100) {
         clearInterval(timer);
+        timersRef.current.delete(timer);
         if (item.themeId) {
           installTheme(item.themeId);
         }
@@ -36,6 +54,7 @@ export function HubSection() {
         });
       }
     }, 180);
+    timersRef.current.add(timer);
   };
 
   return (

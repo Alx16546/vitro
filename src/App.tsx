@@ -114,6 +114,8 @@ export default function App() {
     });
     if (cfg.mediaDirs.music.length > 0) {
       void listMedia(cfg.mediaDirs.music, "audio").then(setTracks).catch(() => {});
+    } else {
+      setTracks([]);
     }
 
     if (!startupHandledRef.current) {
@@ -186,6 +188,7 @@ export default function App() {
     }
 
     if (!isTauri()) return;
+    let cancelled = false;
     let unlistenExit: (() => void) | undefined;
     let unlistenChat: (() => void) | undefined;
 
@@ -193,17 +196,20 @@ export default function App() {
       recordExited(ev.payload.gameId, ev.payload.seconds);
       usePlayerStore.getState().resumeAfterGame();
     }).then((fn) => {
-      unlistenExit = fn;
+      if (cancelled) fn();
+      else unlistenExit = fn;
     });
 
     void listen("open-quick-chat", () => {
       sfx.notify();
       setQuickChatOpen(true);
     }).then((fn) => {
-      unlistenChat = fn;
+      if (cancelled) fn();
+      else unlistenChat = fn;
     });
 
     return () => {
+      cancelled = true;
       unlistenExit?.();
       unlistenChat?.();
     };
@@ -215,17 +221,29 @@ export default function App() {
     const apiKey = raApiKey.trim();
     if (!username || !apiKey) return;
 
+    let cancelled = false;
+
     const checkRecent = async () => {
       try {
         const url = `https://retroachievements.org/API/API_GetUserRecentAchievements.php?y=${encodeURIComponent(
           apiKey,
         )}&u=${encodeURIComponent(username)}&m=60`;
         const text = await httpGet(url);
+        if (cancelled) return;
         const items = JSON.parse(text) as RaRecentItem[];
         if (!Array.isArray(items)) return;
 
-        const seenRaw = localStorage.getItem("vitro_ra_seen_ids");
-        const seen = new Set<number>(seenRaw ? JSON.parse(seenRaw) : []);
+        let seenIds: number[] = [];
+        try {
+          const seenRaw = localStorage.getItem("vitro_ra_seen_ids");
+          const parsed = seenRaw ? JSON.parse(seenRaw) : [];
+          if (Array.isArray(parsed)) {
+            seenIds = parsed.filter((x): x is number => typeof x === "number");
+          }
+        } catch {
+          seenIds = [];
+        }
+        const seen = new Set<number>(seenIds);
         let addedAny = false;
 
         for (const item of items) {
@@ -248,12 +266,16 @@ export default function App() {
           }
         }
 
-        if (addedAny) {
+        if (addedAny && !cancelled) {
           sfx.notify();
-          localStorage.setItem(
-            "vitro_ra_seen_ids",
-            JSON.stringify(Array.from(seen).slice(-200)),
-          );
+          try {
+            localStorage.setItem(
+              "vitro_ra_seen_ids",
+              JSON.stringify(Array.from(seen).slice(-200)),
+            );
+          } catch {
+            // Ignore localStorage quota failure
+          }
         }
       } catch {
         // Silent background polling failure
@@ -262,7 +284,10 @@ export default function App() {
 
     void checkRecent();
     const id = setInterval(checkRecent, 5 * 60 * 1000);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [raUsername, raApiKey, addNotification, pushToast, t]);
 
   return (

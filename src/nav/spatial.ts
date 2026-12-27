@@ -1,7 +1,17 @@
+import { useConfigStore } from "../stores/configStore";
+
 export type NavDir = "up" | "down" | "left" | "right";
 
 function isVisible(el: HTMLElement): boolean {
   if (el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true") {
+    return false;
+  }
+  const style = window.getComputedStyle(el);
+  if (
+    style.visibility === "hidden" ||
+    style.pointerEvents === "none" ||
+    style.opacity === "0"
+  ) {
     return false;
   }
   const rect = el.getBoundingClientRect();
@@ -28,7 +38,12 @@ export function getNavCandidates(): HTMLElement[] {
 export function focusElement(el: HTMLElement | null) {
   if (!el) return;
   el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  const reduced = useConfigStore.getState().config.reducedMotion;
+  el.scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+    behavior: reduced ? "auto" : "smooth",
+  });
 }
 
 export function focusFirstInScope() {

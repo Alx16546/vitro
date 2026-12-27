@@ -13,6 +13,16 @@ const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { getVdf, parseVdf } = require("./vdf.cjs");
+const {
+  fnv1a64Hex,
+  cleanTitle,
+  expandEmulatorArgs,
+  isAllowedExternalUrl,
+  isValidSteamAppId,
+  shouldExcludeSteam,
+  sanitizeCacheKey,
+  writeFileAtomic,
+} = require("./helpers.cjs");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -28,60 +38,6 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow = null;
-
-function fnv1a64Hex(input) {
-  let hash = 0xcbf29ce484222325n;
-  const prime = 0x100000001b3n;
-  const buf = Buffer.from(input, "utf8");
-  for (const byte of buf) {
-    hash ^= BigInt(byte);
-    hash = (hash * prime) & 0xffffffffffffffffn;
-  }
-  return hash.toString(16).padStart(16, "0");
-}
-
-function cleanTitle(raw) {
-  let out = "";
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  for (const ch of raw) {
-    if (ch === "(") parenDepth++;
-    else if (ch === ")") {
-      if (parenDepth > 0) parenDepth--;
-    } else if (ch === "[") bracketDepth++;
-    else if (ch === "]") {
-      if (bracketDepth > 0) bracketDepth--;
-    } else if (parenDepth === 0 && bracketDepth === 0) {
-      out += ch;
-    }
-  }
-  const collapsed = out.trim().replace(/\s+/g, " ");
-  return collapsed || raw.trim();
-}
-
-function tokenizeArgs(input) {
-  const tokens = [];
-  let current = "";
-  let inQuotes = false;
-  let hasToken = false;
-  for (const ch of input) {
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-      hasToken = true;
-    } else if (/\s/.test(ch) && !inQuotes) {
-      if (hasToken) {
-        tokens.push(current);
-        current = "";
-        hasToken = false;
-      }
-    } else {
-      current += ch;
-      hasToken = true;
-    }
-  }
-  if (hasToken) tokens.push(current);
-  return tokens;
-}
 
 function walkFiles(dir, onFile) {
   let entries;
@@ -128,7 +84,7 @@ function collectSteamLibraries(steamRoot) {
   const libs = [];
   const seen = new Set();
   const pushUnique = (p) => {
-    const norm = p.replace(/\//g, "\\");
+    const norm = process.platform === "win32" ? p.replace(/\//g, "\\") : p;
     const key = norm.toLowerCase();
     if (!seen.has(key) && fs.existsSync(norm)) {
       seen.add(key);
@@ -177,15 +133,6 @@ function findLocalSteamCover(steamRoot, appid) {
     });
   }
   return hit;
-}
-
-function shouldExcludeSteam(appid, name) {
-  if (appid === "228980") return true;
-  return (
-    name.startsWith("Proton") ||
-    name.startsWith("Steam Linux Runtime") ||
-    name.startsWith("Steamworks")
-  );
 }
 
 function scanSteamGames(pathOverride) {
@@ -309,14 +256,26 @@ function createWindow() {
   });
 
   let shown = false;
+  let showTimeout = null;
   const showWindow = () => {
+    if (showTimeout) {
+      clearTimeout(showTimeout);
+      showTimeout = null;
+    }
     if (!shown && mainWindow && !mainWindow.isDestroyed()) {
       shown = true;
       mainWindow.show();
     }
   };
   mainWindow.once("ready-to-show", showWindow);
-  setTimeout(showWindow, 1500);
+  showTimeout = setTimeout(showWindow, 1500);
+  mainWindow.on("closed", () => {
+    if (showTimeout) {
+      clearTimeout(showTimeout);
+      showTimeout = null;
+    }
+    mainWindow = null;
+  });
 
   mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
 }
@@ -326,249 +285,291 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    protocol.handle("vitro-file", async (request) => {
+      try {
+        const url = new URL(request.url);
+        const filePath = url.searchParams.get("path");
+        if (!filePath) return new Response("Missing path", { status: 400 });
+        if (!fs.existsSync(filePath)) return new Response("File not found", { status: 404 });
+        return await net.fetch(pathToFileURL(filePath).href);
+      } catch {
+        return new Response("Invalid or unreadable file URL", { status: 404 });
+      }
+    });
+
+    createWindow();
+
+    globalShortcut.register("CommandOrControl+Shift+V", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send("open-quick-chat");
+    });
+
+    ipcMain.handle("read_json", (_ev, name) => {
+      if (name !== "config" && name !== "library") {
+        throw new Error(`Storage name '${name}' not allowed`);
+      }
+      const target = path.join(app.getPath("userData"), `${name}.json`);
+      if (!fs.existsSync(target)) return null;
+      try {
+        const raw = fs.readFileSync(target, "utf8");
+        if (!raw.trim()) return null;
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    });
+
+    ipcMain.handle("write_json", (_ev, name, value) => {
+      if (name !== "config" && name !== "library") {
+        throw new Error(`Storage name '${name}' not allowed`);
+      }
+      const dir = app.getPath("userData");
+      fs.mkdirSync(dir, { recursive: true });
+      writeFileAtomic(
+        path.join(dir, `${name}.json`),
+        JSON.stringify(value, null, 2),
+      );
+    });
+
+    ipcMain.handle("scan_steam", (_ev, pathOverride) => scanSteamGames(pathOverride));
+    ipcMain.handle("scan_roms", (_ev, dirs) => scanRomDirs(dirs));
+
+    ipcMain.handle("launch_game", async (_ev, game, emulator, restore = true) => {
+      if (game.source === "steam") {
+        if (!isValidSteamAppId(game.steamAppId)) {
+          throw new Error(`Invalid Steam AppID: ${game.steamAppId}`);
+        }
+        await shell.openExternal(`steam://rungameid/${game.steamAppId}`);
+        return;
+      }
+
+      const startMs = Date.now();
+      let cmdPath;
+      let args = [];
+      if (game.source === "exe") {
+        if (!game.path || !fs.existsSync(game.path)) {
+          throw new Error(`Executable not found: ${game.path}`);
+        }
+        cmdPath = game.path;
+      } else if (game.source === "rom") {
+        if (!game.path || !fs.existsSync(game.path)) {
+          throw new Error(`ROM not found: ${game.path}`);
+        }
+        if (!emulator || !emulator.exePath || !fs.existsSync(emulator.exePath)) {
+          throw new Error(`No emulator configured for ${game.platformId}`);
+        }
+        const romDir = path.dirname(game.path);
+        const romName = path.basename(game.path, path.extname(game.path));
+        cmdPath = emulator.exePath;
+        args = expandEmulatorArgs(emulator.args, game.path, romDir, romName);
+      } else {
+        throw new Error(`Unsupported game source: ${game.source}`);
+      }
+
+      const child = spawn(cmdPath, args, {
+        cwd: path.dirname(cmdPath),
+        detached: false,
+        stdio: "ignore",
+      });
+
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const onSpawn = () => {
+          if (settled) return;
+          settled = true;
+          child.removeListener("error", onInitError);
+          resolve();
+        };
+        const onInitError = (err) => {
+          if (settled) return;
+          settled = true;
+          child.removeListener("spawn", onSpawn);
+          reject(err);
+        };
+        child.once("spawn", onSpawn);
+        child.once("error", onInitError);
+      });
+
+      // Keep a persistent error listener so runtime child errors never crash main
+      child.on("error", () => {});
+
+      let exited = false;
+      child.on("exit", () => {
+        if (exited) return;
+        exited = true;
+        const seconds = Math.floor((Date.now() - startMs) / 1000);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("game-exited", { gameId: game.id, seconds });
+          if (restore) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+          }
+        }
+      });
+    });
+
+    ipcMain.handle("list_media", (_ev, dirs, kind) => {
+      const extMap = {
+        audio: new Set(["mp3", "wav", "ogg"]),
+        image: new Set(["png", "jpg", "jpeg", "gif", "webp"]),
+        video: new Set(["mp4", "webm"]),
+      };
+      const allowed = extMap[kind];
+      if (!allowed) throw new Error(`Unknown media kind: ${kind}`);
+
+      const results = [];
+      const seen = new Set();
+      for (const dir of dirs || []) {
+        if (!dir || !fs.existsSync(dir)) continue;
+        walkFiles(dir, (full, name) => {
+          const ext = path.extname(name).slice(1).toLowerCase();
+          if (!allowed.has(ext)) return;
+          const lower = full.toLowerCase();
+          if (seen.has(lower)) return;
+          seen.add(lower);
+          let modified = 0;
+          try {
+            modified = Math.floor(fs.statSync(full).mtimeMs / 1000);
+          } catch {
+            modified = 0;
+          }
+          results.push({ path: full, name, modified });
+        });
+      }
+      results.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      return results;
+    });
+
+    ipcMain.handle("http_get", async (_ev, url) => {
+      if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+        throw new Error("Only http:// and https:// URLs are allowed");
+      }
+      const resp = await fetch(url, {
+        headers: { "User-Agent": `Vitro/${app.getVersion()}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
+      return resp.text();
+    });
+
+    ipcMain.handle("cache_art", async (_ev, url, key) => {
+      if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+        throw new Error("Only http:// and https:// URLs are allowed");
+      }
+      const cacheDir = path.join(app.getPath("userData"), "cache", "art");
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const cleanUrl = url.split("?")[0].toLowerCase();
+      const ext = cleanUrl.endsWith(".png")
+        ? "png"
+        : cleanUrl.endsWith(".webp")
+          ? "webp"
+          : cleanUrl.endsWith(".jpeg")
+            ? "jpeg"
+            : "jpg";
+      const safeKey = sanitizeCacheKey(key, url);
+      const target = path.join(cacheDir, `${safeKey}.${ext}`);
+      try {
+        if (fs.existsSync(target) && fs.statSync(target).size > 0) return target;
+      } catch {
+        // Re-download if stat fails
+      }
+
+      const resp = await fetch(url, {
+        headers: { "User-Agent": `Vitro/${app.getVersion()}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!resp.ok) throw new Error(`Art HTTP status ${resp.status}`);
+      const arr = Buffer.from(await resp.arrayBuffer());
+      if (arr.length === 0) throw new Error("Downloaded art is empty");
+      writeFileAtomic(target, arr);
+      return target;
+    });
+
+    ipcMain.handle("open_url", async (_ev, url) => {
+      if (!isAllowedExternalUrl(url)) {
+        throw new Error(`Disallowed external URL: ${url}`);
+      }
+      await shell.openExternal(url);
+    });
+
+    ipcMain.handle("pick_folder", async () => {
+      const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const res = await dialog.showOpenDialog(parent, {
+        properties: ["openDirectory"],
+      });
+      return res.canceled ? null : res.filePaths[0] ?? null;
+    });
+
+    ipcMain.handle("pick_file", async (_ev, filters) => {
+      const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const res = await dialog.showOpenDialog(parent, {
+        properties: ["openFile"],
+        filters: filters || undefined,
+      });
+      return res.canceled ? null : res.filePaths[0] ?? null;
+    });
+
+    ipcMain.handle("win:minimize", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+    });
+    ipcMain.handle("win:toggle-maximize", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+      else mainWindow.maximize();
+    });
+    ipcMain.handle("win:close", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    });
+    ipcMain.handle("win:toggle-fullscreen", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    });
+    ipcMain.handle("win:set-fullscreen", (_ev, enabled) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.setFullScreen(Boolean(enabled));
+    });
+
+    ipcMain.handle("reveal_in_folder", async (_ev, targetPath) => {
+      if (!targetPath || typeof targetPath !== "string") return;
+      if (fs.existsSync(targetPath)) {
+        shell.showItemInFolder(targetPath);
+        return;
+      }
+      const dir = path.dirname(targetPath);
+      if (fs.existsSync(dir)) {
+        await shell.openPath(dir);
+      }
+    });
+
+    ipcMain.handle("set_auto_launch", (_ev, enabled) => {
+      try {
+        app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+    ipcMain.handle("get_auto_launch", () => {
+      try {
+        return Boolean(app.getLoginItemSettings().openAtLogin);
+      } catch {
+        return false;
+      }
+    });
   });
 }
-
-app.whenReady().then(() => {
-  protocol.handle("vitro-file", (request) => {
-    try {
-      const url = new URL(request.url);
-      const filePath = url.searchParams.get("path");
-      if (!filePath) return new Response("Missing path", { status: 400 });
-      return net.fetch(pathToFileURL(filePath).href);
-    } catch {
-      return new Response("Invalid file URL", { status: 400 });
-    }
-  });
-
-  createWindow();
-
-  globalShortcut.register("CommandOrControl+Shift+V", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-    mainWindow.webContents.send("open-quick-chat");
-  });
-
-  ipcMain.handle("read_json", (_ev, name) => {
-    if (name !== "config" && name !== "library") {
-      throw new Error(`Storage name '${name}' not allowed`);
-    }
-    const target = path.join(app.getPath("userData"), `${name}.json`);
-    if (!fs.existsSync(target)) return null;
-    return JSON.parse(fs.readFileSync(target, "utf8"));
-  });
-
-  ipcMain.handle("write_json", (_ev, name, value) => {
-    if (name !== "config" && name !== "library") {
-      throw new Error(`Storage name '${name}' not allowed`);
-    }
-    const dir = app.getPath("userData");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(value, null, 2), "utf8");
-  });
-
-  ipcMain.handle("scan_steam", (_ev, pathOverride) => scanSteamGames(pathOverride));
-  ipcMain.handle("scan_roms", (_ev, dirs) => scanRomDirs(dirs));
-
-  ipcMain.handle("launch_game", async (_ev, game, emulator, restore = true) => {
-    if (game.source === "steam") {
-      if (!game.steamAppId) throw new Error("Missing Steam AppID");
-      await shell.openExternal(`steam://rungameid/${game.steamAppId}`);
-      return;
-    }
-
-    const startMs = Date.now();
-    let child;
-    if (game.source === "exe") {
-      if (!game.path || !fs.existsSync(game.path)) {
-        throw new Error(`Executable not found: ${game.path}`);
-      }
-      child = spawn(game.path, [], {
-        cwd: path.dirname(game.path),
-        detached: false,
-        stdio: "ignore",
-      });
-    } else if (game.source === "rom") {
-      if (!game.path || !fs.existsSync(game.path)) {
-        throw new Error(`ROM not found: ${game.path}`);
-      }
-      if (!emulator || !emulator.exePath || !fs.existsSync(emulator.exePath)) {
-        throw new Error(`No emulator configured for ${game.platformId}`);
-      }
-      const romDir = path.dirname(game.path);
-      const romName = path.basename(game.path, path.extname(game.path));
-      const rawArgs = emulator.args && emulator.args.trim() ? emulator.args : '"{rom}"';
-      const finalArgs = tokenizeArgs(rawArgs).map((tok) =>
-        tok
-          .replace(/\{rom\}/g, game.path)
-          .replace(/\{romDir\}/g, romDir)
-          .replace(/\{romName\}/g, romName),
-      );
-      child = spawn(emulator.exePath, finalArgs, {
-        cwd: path.dirname(emulator.exePath),
-        detached: false,
-        stdio: "ignore",
-      });
-    } else {
-      throw new Error(`Unsupported game source: ${game.source}`);
-    }
-
-    child.on("exit", () => {
-      const seconds = Math.floor((Date.now() - startMs) / 1000);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("game-exited", { gameId: game.id, seconds });
-        if (restore) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.show();
-          mainWindow.focus();
-        }
-      }
-    });
-  });
-
-  ipcMain.handle("list_media", (_ev, dirs, kind) => {
-    const extMap = {
-      audio: new Set(["mp3", "wav", "ogg"]),
-      image: new Set(["png", "jpg", "jpeg", "gif", "webp"]),
-      video: new Set(["mp4", "webm"]),
-    };
-    const allowed = extMap[kind];
-    if (!allowed) throw new Error(`Unknown media kind: ${kind}`);
-
-    const results = [];
-    const seen = new Set();
-    for (const dir of dirs || []) {
-      if (!dir || !fs.existsSync(dir)) continue;
-      walkFiles(dir, (full, name) => {
-        const ext = path.extname(name).slice(1).toLowerCase();
-        if (!allowed.has(ext)) return;
-        const lower = full.toLowerCase();
-        if (seen.has(lower)) return;
-        seen.add(lower);
-        let modified = 0;
-        try {
-          modified = Math.floor(fs.statSync(full).mtimeMs / 1000);
-        } catch {
-          modified = 0;
-        }
-        results.push({ path: full, name, modified });
-      });
-    }
-    results.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-    return results;
-  });
-
-  ipcMain.handle("http_get", async (_ev, url) => {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      throw new Error("Only http:// and https:// URLs are allowed");
-    }
-    const resp = await fetch(url, {
-      headers: { "User-Agent": "Vitro/1.0" },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
-    return resp.text();
-  });
-
-  ipcMain.handle("cache_art", async (_ev, url, key) => {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      throw new Error("Only http:// and https:// URLs are allowed");
-    }
-    const cacheDir = path.join(app.getPath("userData"), "cache", "art");
-    fs.mkdirSync(cacheDir, { recursive: true });
-    const cleanUrl = url.split("?")[0].toLowerCase();
-    const ext = cleanUrl.endsWith(".png")
-      ? "png"
-      : cleanUrl.endsWith(".webp")
-        ? "webp"
-        : cleanUrl.endsWith(".jpeg")
-          ? "jpeg"
-          : "jpg";
-    const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const target = path.join(cacheDir, `${safeKey}.${ext}`);
-    if (fs.existsSync(target)) return target;
-
-    const resp = await fetch(url, {
-      headers: { "User-Agent": "Vitro/1.0" },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!resp.ok) throw new Error(`Art HTTP status ${resp.status}`);
-    const arr = Buffer.from(await resp.arrayBuffer());
-    if (arr.length === 0) throw new Error("Downloaded art is empty");
-    fs.writeFileSync(target, arr);
-    return target;
-  });
-
-  ipcMain.handle("open_url", async (_ev, url) => {
-    await shell.openExternal(url);
-  });
-
-  ipcMain.handle("pick_folder", async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      properties: ["openDirectory"],
-    });
-    return res.canceled ? null : res.filePaths[0] ?? null;
-  });
-
-  ipcMain.handle("pick_file", async (_ev, filters) => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      properties: ["openFile"],
-      filters: filters || undefined,
-    });
-    return res.canceled ? null : res.filePaths[0] ?? null;
-  });
-
-  ipcMain.handle("win:minimize", () => mainWindow?.minimize());
-  ipcMain.handle("win:toggle-maximize", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    else mainWindow.maximize();
-  });
-  ipcMain.handle("win:close", () => mainWindow?.close());
-  ipcMain.handle("win:toggle-fullscreen", () => {
-    if (!mainWindow) return;
-    mainWindow.setFullScreen(!mainWindow.isFullScreen());
-  });
-  ipcMain.handle("win:set-fullscreen", (_ev, enabled) => {
-    if (!mainWindow) return;
-    mainWindow.setFullScreen(Boolean(enabled));
-  });
-
-  ipcMain.handle("reveal_in_folder", async (_ev, targetPath) => {
-    if (!targetPath || typeof targetPath !== "string") return;
-    if (fs.existsSync(targetPath)) {
-      shell.showItemInFolder(targetPath);
-      return;
-    }
-    const dir = path.dirname(targetPath);
-    if (fs.existsSync(dir)) {
-      await shell.openPath(dir);
-    }
-  });
-
-  ipcMain.handle("set_auto_launch", (_ev, enabled) => {
-    try {
-      app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
-      return true;
-    } catch {
-      return false;
-    }
-  });
-
-  ipcMain.handle("get_auto_launch", () => {
-    try {
-      return Boolean(app.getLoginItemSettings().openAtLogin);
-    } catch {
-      return false;
-    }
-  });
-});
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();

@@ -83,6 +83,20 @@ export async function readJson<T>(name: "config" | "library"): Promise<T | null>
   return val ?? null;
 }
 
+export function isAllowedExternalUrl(url: string): boolean {
+  if (!url || !url.trim()) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "steam:"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function writeJson(
   name: "config" | "library",
   value: unknown,
@@ -91,7 +105,11 @@ export async function writeJson(
     return window.vitroElectron!.writeJson(name, value);
   }
   if (!isTauri()) {
-    localStorage.setItem(`vitro_${name}`, JSON.stringify(value));
+    try {
+      localStorage.setItem(`vitro_${name}`, JSON.stringify(value));
+    } catch (err) {
+      console.warn(`Failed to save ${name} to localStorage:`, err);
+    }
     return;
   }
   await invoke("write_json", { name, value });
@@ -183,6 +201,9 @@ export async function cacheArt(url: string, key: string): Promise<string> {
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
+  if (!isAllowedExternalUrl(url)) {
+    throw new Error(`Disallowed external URL: ${url}`);
+  }
   if (isElectron()) {
     return window.vitroElectron!.openExternalUrl(url);
   }
@@ -197,6 +218,9 @@ export async function revealInFolder(targetPath: string): Promise<void> {
   if (!targetPath) return;
   if (isElectron()) {
     return window.vitroElectron!.revealInFolder(targetPath);
+  }
+  if (isTauri()) {
+    await invoke("reveal_in_folder", { targetPath });
   }
 }
 

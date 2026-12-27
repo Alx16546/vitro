@@ -11,51 +11,14 @@ import {
   PLATFORM_MAP,
   ROM_PLATFORMS,
 } from "../data/platforms";
+import { focusFirstInScope } from "../nav/spatial";
 import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useUiStore } from "../stores/uiStore";
+import { detectFranchises, type FranchiseSuggestion } from "../utils/franchise";
 import type { Collection, Game } from "../types";
 
-interface FranchiseSuggestion {
-  franchise: string;
-  gameIds: string[];
-}
-
-function detectFranchises(games: Game[]): FranchiseSuggestion[] {
-  const buckets = new Map<string, string[]>();
-  const skip = new Set(["the", "super", "new", "el", "la", "los", "las"]);
-
-  for (const g of games) {
-    const clean = g.title
-      .replace(/[:\-–—].*$/, "")
-      .replace(/\s+\d+$/, "")
-      .trim();
-    const words = clean.split(/\s+/).filter(Boolean);
-    if (words.length === 0) continue;
-    let prefix = words[0];
-    if (skip.has(words[0].toLowerCase()) && words.length > 1) {
-      prefix = `${words[0]} ${words[1]}`;
-    } else if (words.length > 1 && words[0].length <= 4) {
-      prefix = `${words[0]} ${words[1]}`;
-    }
-    const key = prefix.toLowerCase();
-    const arr = buckets.get(key) ?? [];
-    arr.push(g.id);
-    buckets.set(key, arr);
-  }
-
-  const suggestions: FranchiseSuggestion[] = [];
-  for (const [key, ids] of buckets.entries()) {
-    if (ids.length >= 2) {
-      const sampleGame = games.find((g) => g.id === ids[0]);
-      const display = sampleGame
-        ? sampleGame.title.slice(0, key.length)
-        : key;
-      suggestions.push({ franchise: display, gameIds: ids });
-    }
-  }
-  return suggestions.sort((a, b) => b.gameIds.length - a.gameIds.length);
-}
+export { detectFranchises, type FranchiseSuggestion };
 
 export function LibrarySection() {
   const { t } = useTranslation();
@@ -65,6 +28,7 @@ export function LibrarySection() {
   const addExeGame = useLibraryStore((s) => s.addExeGame);
   const addRomGame = useLibraryStore((s) => s.addRomGame);
   const toggleGameInCollection = useLibraryStore((s) => s.toggleGameInCollection);
+  const removeCollectionFromGames = useLibraryStore((s) => s.removeCollectionFromGames);
 
   const config = useConfigStore((s) => s.config);
   const updateConfig = useConfigStore((s) => s.updateConfig);
@@ -78,6 +42,8 @@ export function LibrarySection() {
   const setLaunchingGame = useUiStore((s) => s.setLaunchingGame);
   const setSection = useUiStore((s) => s.setSection);
   const pushToast = useUiStore((s) => s.pushToast);
+  const pendingCollectionId = useUiStore((s) => s.pendingCollectionId);
+  const clearPendingCollection = useUiStore((s) => s.clearPendingCollection);
 
   const [tab, setTab] = useState<"platforms" | "all" | "collections">("platforms");
   const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
@@ -89,17 +55,50 @@ export function LibrarySection() {
     "title-asc" | "title-desc" | "recent" | "playtime" | "added"
   >("title-asc");
   const [newColName, setNewColName] = useState("");
+  const [renamingColId, setRenamingColId] = useState<string | null>(null);
+  const [renamingColName, setRenamingColName] = useState("");
   const [franchiseSuggestions, setFranchiseSuggestions] = useState<
     FranchiseSuggestion[] | null
   >(null);
   const [romModalOpen, setRomModalOpen] = useState(false);
+  const [browserRomName, setBrowserRomName] = useState("");
   const [emuModalOpen, setEmuModalOpen] = useState(false);
+  const [exeModalOpen, setExeModalOpen] = useState(false);
+  const [exeModalTitle, setExeModalTitle] = useState("");
   const [romPlatform, setRomPlatform] = useState(ROM_PLATFORMS[0].id);
   const [emuPlatform, setEmuPlatform] = useState(ROM_PLATFORMS[0].id);
 
   useEffect(() => {
+    if (!pendingCollectionId) return;
+    setTab("collections");
+    setSelectedPlatform(null);
+    setSelectedCollection(pendingCollectionId);
+    setHoveredTitle(null);
+    clearPendingCollection();
+  }, [pendingCollectionId, clearPendingCollection]);
+
+  useEffect(() => {
+    if (!romModalOpen && !emuModalOpen && !exeModalOpen) return;
+    const id = setTimeout(() => focusFirstInScope(), 30);
+    return () => clearTimeout(id);
+  }, [romModalOpen, emuModalOpen, exeModalOpen]);
+
+  useEffect(() => {
+    const order: ("platforms" | "all" | "collections")[] = [
+      "platforms",
+      "all",
+      "collections",
+    ];
     const onBack = () => {
-      if (selectedPlatform) {
+      if (exeModalOpen) {
+        setExeModalOpen(false);
+      } else if (romModalOpen) {
+        setRomModalOpen(false);
+      } else if (emuModalOpen) {
+        setEmuModalOpen(false);
+      } else if (renamingColId) {
+        setRenamingColId(null);
+      } else if (selectedPlatform) {
         setSelectedPlatform(null);
         setHoveredTitle(null);
       } else if (selectedCollection) {
@@ -107,20 +106,43 @@ export function LibrarySection() {
         setHoveredTitle(null);
       }
     };
-    const onSubTab = () => {
-      setTab((prev) =>
-        prev === "platforms" ? "all" : prev === "all" ? "collections" : "platforms",
-      );
+    const onEscape = (ev: Event) => {
+      if (exeModalOpen) {
+        ev.preventDefault();
+        sfx.back();
+        setExeModalOpen(false);
+      } else if (romModalOpen) {
+        ev.preventDefault();
+        sfx.back();
+        setRomModalOpen(false);
+      } else if (emuModalOpen) {
+        ev.preventDefault();
+        sfx.back();
+        setEmuModalOpen(false);
+      } else if (renamingColId) {
+        ev.preventDefault();
+        sfx.back();
+        setRenamingColId(null);
+      }
+    };
+    const onSubTab = (ev: Event) => {
+      const delta = (ev as CustomEvent<-1 | 1>).detail || 1;
+      setTab((prev) => {
+        const idx = order.indexOf(prev);
+        return order[(idx + delta + order.length) % order.length];
+      });
       setSelectedPlatform(null);
       setSelectedCollection(null);
     };
     window.addEventListener("vitro-back", onBack);
+    window.addEventListener("vitro-escape", onEscape);
     window.addEventListener("vitro-subtab", onSubTab);
     return () => {
       window.removeEventListener("vitro-back", onBack);
+      window.removeEventListener("vitro-escape", onEscape);
       window.removeEventListener("vitro-subtab", onSubTab);
     };
-  }, [selectedPlatform, selectedCollection]);
+  }, [selectedPlatform, selectedCollection, romModalOpen, emuModalOpen, exeModalOpen, renamingColId]);
 
   const platformsWithGames = useMemo(() => {
     const counts = new Map<string, number>();
@@ -149,7 +171,9 @@ export function LibrarySection() {
     const filtered = base.filter((g) => {
       if (filterMode === "favorites" && !g.favorite) return false;
       if (filterMode === "recent" && !g.lastPlayed) return false;
-      if (filterMode === "unplayed" && g.playtimeSec > 0) return false;
+      if (filterMode === "unplayed" && (g.playtimeSec > 0 || Boolean(g.lastPlayed))) {
+        return false;
+      }
       if (!q) return true;
       const platName = PLATFORM_MAP[g.platformId]?.name.toLowerCase() ?? "";
       return (
@@ -190,11 +214,8 @@ export function LibrarySection() {
       const game = addExeGame(path, stem);
       pushToast({ title: game.title, kind: "success" });
     } else {
-      const title = window.prompt("PC (.exe) Game Title:", "Indie Game");
-      if (title?.trim()) {
-        const game = addExeGame(`C:\\Games\\${title.trim()}.exe`, title.trim());
-        pushToast({ title: game.title, kind: "success" });
-      }
+      setExeModalTitle("");
+      setExeModalOpen(true);
     }
   };
 
@@ -549,7 +570,6 @@ export function LibrarySection() {
                   whileHover={{ y: -5, scale: 1.045 }}
                   whileTap={{ scale: 0.96 }}
                   onFocus={() => {
-                    sfx.select();
                     setHoveredTitle(game.title);
                     setFocusedDetails({ kind: "game", gameId: game.id });
                   }}
@@ -744,6 +764,21 @@ export function LibrarySection() {
               style={{ maxWidth: 280 }}
               value={newColName}
               onChange={(e) => setNewColName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!newColName.trim()) return;
+                  const col: Collection = {
+                    id: `col-${Date.now()}`,
+                    name: newColName.trim(),
+                    pinned: false,
+                  };
+                  addCollection(col);
+                  setNewColName("");
+                  sfx.select();
+                }
+              }}
               placeholder={t("library.collectionNamePlaceholder")}
             />
             <button
@@ -772,7 +807,14 @@ export function LibrarySection() {
               className="aero-btn"
               onClick={() => {
                 sfx.select();
-                setFranchiseSuggestions(detectFranchises(games));
+                const existingNames = new Set(
+                  config.collections.map((c) => c.name.trim().toLowerCase()),
+                );
+                setFranchiseSuggestions(
+                  detectFranchises(games).filter(
+                    (s) => !existingNames.has(s.franchise.trim().toLowerCase()),
+                  ),
+                );
               }}
             >
               ✨ {t("library.groupFranchise")}
@@ -850,6 +892,7 @@ export function LibrarySection() {
           >
             {config.collections.map((col) => {
               const count = games.filter((g) => g.collections.includes(col.id)).length;
+              const isRenaming = renamingColId === col.id;
               return (
                 <div
                   key={col.id}
@@ -861,32 +904,84 @@ export function LibrarySection() {
                     gap: 10,
                   }}
                 >
-                  <button
-                    type="button"
-                    data-nav
-                    tabIndex={0}
-                    onClick={() => {
-                      sfx.select();
-                      setSelectedCollection(col.id);
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "inherit",
-                      textAlign: "left",
-                      cursor: "pointer",
-                      padding: 0,
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <strong style={{ fontSize: 16, display: "flex", alignItems: "center", gap: 8 }}>
-                      <LiquidIcon name="collection" size={20} />
-                      <span>{col.name}</span>
-                    </strong>
-                    <span className="soft-badge">{count}</span>
-                  </button>
+                  {isRenaming ? (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input
+                        className="aero-input"
+                        autoFocus
+                        value={renamingColName}
+                        onChange={(e) => setRenamingColName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (renamingColName.trim()) {
+                              sfx.select();
+                              updateCollection(col.id, { name: renamingColName.trim() });
+                            }
+                            setRenamingColId(null);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setRenamingColId(null);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        data-nav
+                        tabIndex={0}
+                        className="aero-btn primary"
+                        style={{ padding: "5px 10px", fontSize: 11 }}
+                        onClick={() => {
+                          if (renamingColName.trim()) {
+                            sfx.select();
+                            updateCollection(col.id, { name: renamingColName.trim() });
+                          }
+                          setRenamingColId(null);
+                        }}
+                      >
+                        {t("common.save")}
+                      </button>
+                      <button
+                        type="button"
+                        data-nav
+                        tabIndex={0}
+                        className="aero-btn"
+                        style={{ padding: "5px 10px", fontSize: 11 }}
+                        onClick={() => setRenamingColId(null)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-nav
+                      tabIndex={0}
+                      onClick={() => {
+                        sfx.select();
+                        setSelectedCollection(col.id);
+                      }}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "inherit",
+                        textAlign: "left",
+                        cursor: "pointer",
+                        padding: 0,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <strong style={{ fontSize: 16, display: "flex", alignItems: "center", gap: 8 }}>
+                        <LiquidIcon name="collection" size={20} />
+                        <span>{col.name}</span>
+                      </strong>
+                      <span className="soft-badge">{count}</span>
+                    </button>
+                  )}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button
                       type="button"
@@ -908,10 +1003,9 @@ export function LibrarySection() {
                       className="aero-btn"
                       style={{ padding: "4px 10px", fontSize: 11 }}
                       onClick={() => {
-                        const nextName = window.prompt(t("library.rename"), col.name);
-                        if (nextName?.trim()) {
-                          updateCollection(col.id, { name: nextName.trim() });
-                        }
+                        sfx.select();
+                        setRenamingColId(col.id);
+                        setRenamingColName(col.name);
                       }}
                     >
                       {t("library.rename")}
@@ -929,6 +1023,7 @@ export function LibrarySection() {
                       onClick={() => {
                         sfx.back();
                         removeCollection(col.id);
+                        removeCollectionFromGames(col.id);
                       }}
                     >
                       {t("library.delete")}
@@ -1006,6 +1101,30 @@ export function LibrarySection() {
               </select>
             </label>
 
+            {!isDesktop() && (
+              <input
+                className="aero-input"
+                value={browserRomName}
+                onChange={(e) => setBrowserRomName(e.target.value)}
+                placeholder={t("library.addRomPlaceholder")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const exts = PLATFORM_MAP[romPlatform]?.extensions ?? [];
+                    const name = browserRomName.trim();
+                    if (!name) return;
+                    const ext = exts[0] ?? "rom";
+                    const g = addRomGame(`C:\\ROMs\\${romPlatform}\\${name}.${ext}`, romPlatform);
+                    sfx.select();
+                    pushToast({ title: t("library.romAdded", { title: g.title }), kind: "success" });
+                    setBrowserRomName("");
+                    setRomModalOpen(false);
+                  }
+                }}
+              />
+            )}
+
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button
                 type="button"
@@ -1026,14 +1145,14 @@ export function LibrarySection() {
                     pushToast({ title: t("library.romAdded", { title: g.title }), kind: "success" });
                     setRomModalOpen(false);
                   } else {
-                    const name = window.prompt("ROM Name:", "Super Mario World (USA)");
-                    if (name?.trim()) {
-                      const ext = exts[0] ?? "rom";
-                      const g = addRomGame(`C:\\ROMs\\${romPlatform}\\${name.trim()}.${ext}`, romPlatform);
-                      sfx.select();
-                      pushToast({ title: t("library.romAdded", { title: g.title }), kind: "success" });
-                      setRomModalOpen(false);
-                    }
+                    const name = browserRomName.trim();
+                    if (!name) return;
+                    const ext = exts[0] ?? "rom";
+                    const g = addRomGame(`C:\\ROMs\\${romPlatform}\\${name}.${ext}`, romPlatform);
+                    sfx.select();
+                    pushToast({ title: t("library.romAdded", { title: g.title }), kind: "success" });
+                    setBrowserRomName("");
+                    setRomModalOpen(false);
                   }
                 }}
               >
@@ -1050,11 +1169,7 @@ export function LibrarySection() {
                   if (!dir) return;
                   const nextDir = { path: dir, platformId: romPlatform };
                   addRomDir(nextDir);
-                  const nextConfig = {
-                    ...config,
-                    romDirs: [...config.romDirs, nextDir],
-                  };
-                  const count = await rescan(nextConfig);
+                  const count = await rescan(useConfigStore.getState().config);
                   sfx.select();
                   pushToast({ title: t("settings.scanDone", { count }), kind: "success" });
                   setRomModalOpen(false);
@@ -1093,6 +1208,94 @@ export function LibrarySection() {
                 }}
               >
                 ⚙ {t("library.emulators")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Browser Add EXE Modal */}
+      {exeModalOpen && (
+        <div
+          data-nav-scope
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 75,
+            background: "rgba(4,16,36,0.62)",
+            backdropFilter: config.uiStyle === "glass" ? "blur(10px)" : undefined,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              sfx.back();
+              setExeModalOpen(false);
+            }
+          }}
+        >
+          <div
+            className="vitro-surface vitro-panel-solid"
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              padding: 22,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <h3 style={{ margin: 0 }}>{t("library.addExeTitle")}</h3>
+            <input
+              className="aero-input"
+              value={exeModalTitle}
+              onChange={(e) => setExeModalTitle(e.target.value)}
+              placeholder={t("library.addExePlaceholder")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const title = exeModalTitle.trim();
+                  if (!title) return;
+                  const game = addExeGame(`C:\\Games\\${title}.exe`, title);
+                  sfx.select();
+                  pushToast({ title: game.title, kind: "success" });
+                  setExeModalOpen(false);
+                }
+              }}
+            />
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                data-nav
+                tabIndex={0}
+                className="aero-btn"
+                onClick={() => {
+                  sfx.back();
+                  setExeModalOpen(false);
+                }}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                data-nav
+                tabIndex={0}
+                className="aero-btn primary"
+                disabled={!exeModalTitle.trim()}
+                style={{ opacity: exeModalTitle.trim() ? 1 : 0.45 }}
+                onClick={() => {
+                  const title = exeModalTitle.trim();
+                  if (!title) return;
+                  const game = addExeGame(`C:\\Games\\${title}.exe`, title);
+                  sfx.select();
+                  pushToast({ title: game.title, kind: "success" });
+                  setExeModalOpen(false);
+                }}
+              >
+                {t("library.create")}
               </button>
             </div>
           </div>
@@ -1196,7 +1399,11 @@ export function LibrarySection() {
                 onClick={async () => {
                   const exe = await pickFile([{ name: "Executable", extensions: ["exe"] }]);
                   if (exe) {
-                    const cur = config.emulators[emuPlatform] ?? { exePath: "", args: "" };
+                    const cur =
+                      useConfigStore.getState().config.emulators[emuPlatform] ?? {
+                        exePath: "",
+                        args: "",
+                      };
                     setEmulator(emuPlatform, {
                       exePath: exe,
                       args: cur.args || '"{rom}"',

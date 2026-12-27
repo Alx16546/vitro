@@ -63,6 +63,15 @@ textarea {
   font-family: inherit;
 }
 
+button,
+input,
+select,
+textarea,
+[data-nav],
+[data-nav-scope] {
+  -webkit-app-region: no-drag;
+}
+
 /* iOS 27 Liquid Glass Typography & Animations */
 @keyframes liquid-shimmer {
   0%, 100% {

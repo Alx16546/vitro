@@ -9,6 +9,7 @@ export interface GameMedia {
 export interface Game {
   id: string;
   title: string;
+  customTitle?: boolean;
   rawName: string;
   platformId: string;
   source: GameSource;

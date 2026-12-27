@@ -1,5 +1,6 @@
 let ctx: AudioContext | null = null;
 let enabled = true;
+let muted = false;
 let volume = 0.45;
 
 export function setSfxSettings(nextEnabled: boolean, nextVolume: number) {
@@ -7,8 +8,12 @@ export function setSfxSettings(nextEnabled: boolean, nextVolume: number) {
   volume = Math.max(0, Math.min(1, nextVolume));
 }
 
+export function setSfxMuted(nextMuted: boolean) {
+  muted = nextMuted;
+}
+
 function getCtx(): AudioContext | null {
-  if (!enabled || volume <= 0.001) return null;
+  if (!enabled || muted || volume <= 0.001) return null;
   if (typeof window === "undefined") return null;
   if (!ctx) {
     const AudioCtx =
@@ -16,10 +21,18 @@ function getCtx(): AudioContext | null {
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtx) return null;
-    ctx = new AudioCtx();
+    try {
+      ctx = new AudioCtx();
+    } catch {
+      return null;
+    }
   }
   if (ctx.state === "suspended") {
-    void ctx.resume();
+    try {
+      void ctx.resume().catch(() => {});
+    } catch {
+      // Ignore autoplay resume errors
+    }
   }
   return ctx;
 }
@@ -34,22 +47,27 @@ function tone(
 ) {
   const c = getCtx();
   if (!c) return;
+  const safeDuration = Math.max(0.025, duration);
   const now = c.currentTime + delay;
   const osc = c.createOscillator();
   const gain = c.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(freq, now);
-  if (endFreq) {
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+  if (endFreq && endFreq > 0) {
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + safeDuration);
   }
   const peak = Math.max(0.0001, volume * gainScale);
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.exponentialRampToValueAtTime(peak, now + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDuration);
   osc.connect(gain);
   gain.connect(c.destination);
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+  };
   osc.start(now);
-  osc.stop(now + duration + 0.02);
+  osc.stop(now + safeDuration + 0.02);
 }
 
 export const sfx = {

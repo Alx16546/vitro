@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { httpGet, openExternalUrl } from "../api/backend";
 import vitroLogo from "../assets/vitro-logo.svg";
@@ -6,92 +6,9 @@ import { LiquidIcon } from "../components/LiquidIcon";
 import { sfx } from "../audio/sfx";
 import { CHANGELOG } from "../data/changelog";
 import { useConfigStore } from "../stores/configStore";
+import { parseRssOrAtom, type FeedArticle } from "../utils/rss";
 
-interface FeedArticle {
-  id: string;
-  feedId: string;
-  feedName: string;
-  title: string;
-  link: string;
-  pubDateMs: number;
-  pubDateLabel: string;
-  summary: string;
-  thumbnail?: string;
-}
-
-function stripHtml(raw: string): string {
-  const doc = new DOMParser().parseFromString(raw, "text/html");
-  return doc.body.textContent?.trim() ?? "";
-}
-
-function parseRssOrAtom(
-  xmlText: string,
-  feedId: string,
-  feedName: string,
-): FeedArticle[] {
-  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
-  const items = Array.from(doc.querySelectorAll("item"));
-
-  if (items.length > 0) {
-    return items.slice(0, 20).map((item, idx) => {
-      const title = item.querySelector("title")?.textContent?.trim() ?? "Untitled";
-      const link = item.querySelector("link")?.textContent?.trim() ?? "";
-      const dateStr =
-        item.querySelector("pubDate")?.textContent?.trim() ??
-        item.querySelector("dc\\:date")?.textContent?.trim() ??
-        "";
-      const descRaw = item.querySelector("description")?.textContent ?? "";
-      const mediaThumb =
-        item.querySelector("media\\:thumbnail, thumbnail")?.getAttribute("url") ??
-        item.querySelector("media\\:content, content")?.getAttribute("url") ??
-        item.querySelector("enclosure[type^='image']")?.getAttribute("url") ??
-        undefined;
-
-      const parsedMs = dateStr ? Date.parse(dateStr) : 0;
-      return {
-        id: `${feedId}-${idx}-${link}`,
-        feedId,
-        feedName,
-        title,
-        link,
-        pubDateMs: Number.isNaN(parsedMs) ? 0 : parsedMs,
-        pubDateLabel: parsedMs ? new Date(parsedMs).toLocaleDateString() : "",
-        summary: stripHtml(descRaw).slice(0, 180),
-        thumbnail: mediaThumb,
-      };
-    });
-  }
-
-  // Atom <entry>
-  const entries = Array.from(doc.querySelectorAll("entry"));
-  return entries.slice(0, 20).map((entry, idx) => {
-    const title = entry.querySelector("title")?.textContent?.trim() ?? "Untitled";
-    const link =
-      entry.querySelector("link[rel='alternate']")?.getAttribute("href") ??
-      entry.querySelector("link")?.getAttribute("href") ??
-      "";
-    const dateStr =
-      entry.querySelector("updated")?.textContent?.trim() ??
-      entry.querySelector("published")?.textContent?.trim() ??
-      "";
-    const summaryRaw =
-      entry.querySelector("summary")?.textContent ??
-      entry.querySelector("content")?.textContent ??
-      "";
-    const parsedMs = dateStr ? Date.parse(dateStr) : 0;
-
-    return {
-      id: `${feedId}-${idx}-${link}`,
-      feedId,
-      feedName,
-      title,
-      link,
-      pubDateMs: Number.isNaN(parsedMs) ? 0 : parsedMs,
-      pubDateLabel: parsedMs ? new Date(parsedMs).toLocaleDateString() : "",
-      summary: stripHtml(summaryRaw).slice(0, 180),
-    };
-  });
-}
+export { parseRssOrAtom, type FeedArticle };
 
 export function NewsSection() {
   const { t } = useTranslation();
@@ -101,6 +18,15 @@ export function NewsSection() {
   const [articles, setArticles] = useState<FeedArticle[]>([]);
   const [feedErrors, setFeedErrors] = useState<{ name: string; err: string }[]>([]);
   const [loading, setLoading] = useState(false);
+  const fetchIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const enabledFeeds = useMemo(
     () => config.feeds.filter((f) => f.enabled),
@@ -108,6 +34,7 @@ export function NewsSection() {
   );
 
   const loadFeeds = useCallback(async () => {
+    const reqId = ++fetchIdRef.current;
     setLoading(true);
     setFeedErrors([]);
     const settled = await Promise.allSettled(
@@ -116,6 +43,8 @@ export function NewsSection() {
         return parseRssOrAtom(xml, feed.id, feed.name);
       }),
     );
+
+    if (!mountedRef.current || reqId !== fetchIdRef.current) return;
 
     const nextArticles: FeedArticle[] = [];
     const nextErrors: { name: string; err: string }[] = [];
@@ -149,10 +78,15 @@ export function NewsSection() {
     return () => window.removeEventListener("vitro-subtab", onSubTab);
   }, []);
 
+  const effectiveFeedFilter =
+    feedFilter === "all" || enabledFeeds.some((f) => f.id === feedFilter)
+      ? feedFilter
+      : "all";
+
   const visibleArticles =
-    feedFilter === "all"
+    effectiveFeedFilter === "all"
       ? articles
-      : articles.filter((a) => a.feedId === feedFilter);
+      : articles.filter((a) => a.feedId === effectiveFeedFilter);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -248,7 +182,7 @@ export function NewsSection() {
               type="button"
               data-nav
               tabIndex={0}
-              className={feedFilter === "all" ? "aero-btn primary" : "aero-btn"}
+              className={effectiveFeedFilter === "all" ? "aero-btn primary" : "aero-btn"}
               onClick={() => setFeedFilter("all")}
             >
               {t("news.allFeeds")}
@@ -259,13 +193,19 @@ export function NewsSection() {
                 type="button"
                 data-nav
                 tabIndex={0}
-                className={feedFilter === f.id ? "aero-btn primary" : "aero-btn"}
+                className={effectiveFeedFilter === f.id ? "aero-btn primary" : "aero-btn"}
                 onClick={() => setFeedFilter(f.id)}
               >
                 {f.name}
               </button>
             ))}
           </div>
+
+          {loading && articles.length === 0 && (
+            <div className="vitro-surface" style={{ padding: 24, textAlign: "center" }}>
+              {t("news.loading")}
+            </div>
+          )}
 
           {feedErrors.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

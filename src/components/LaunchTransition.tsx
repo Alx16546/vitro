@@ -20,39 +20,53 @@ export function LaunchTransition() {
 
   useEffect(() => {
     if (!launchingGame) return;
+    let cancelled = false;
     sfx.launch();
-    if (config.pauseMusicOnLaunch) {
+    const initialCfg = useConfigStore.getState().config;
+    if (initialCfg.pauseMusicOnLaunch) {
       usePlayerStore.getState().pauseForGame();
     }
 
     const timer = setTimeout(async () => {
+      if (cancelled) return;
       const game = launchingGame;
-      recordLaunch(game.id);
+      const latest = useConfigStore.getState().config;
       try {
         const emu =
-          game.source === "rom" ? config.emulators[game.platformId] : undefined;
-        await launchGame(game, emu, config.minimizeOnLaunch);
+          game.source === "rom" ? latest.emulators[game.platformId] : undefined;
+        await launchGame(game, emu, latest.minimizeOnLaunch);
+        if (cancelled) return;
+        recordLaunch(game.id);
         if (!isDesktop()) {
+          usePlayerStore.getState().resumeAfterGame();
           pushToast({
             title: `${t("details.play")}: ${game.title}`,
             body: "Browser preview mode",
             kind: "info",
           });
-        } else if (config.minimizeOnLaunch && game.source !== "steam") {
+        } else if (latest.minimizeOnLaunch && game.source !== "steam") {
           void windowControls.minimize();
         }
       } catch (err) {
-        pushToast({
-          title: String(err),
-          kind: "error",
-        });
+        usePlayerStore.getState().resumeAfterGame();
+        if (!cancelled) {
+          pushToast({
+            title: String(err),
+            kind: "error",
+          });
+        }
       } finally {
-        setLaunchingGame(null);
+        if (!cancelled) {
+          setLaunchingGame(null);
+        }
       }
     }, 900);
 
-    return () => clearTimeout(timer);
-  }, [launchingGame]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [launchingGame, recordLaunch, setLaunchingGame, pushToast, t]);
 
   const reduced = config.reducedMotion;
 

@@ -13,9 +13,9 @@ export function ShortcutsModal() {
   const uiStyle = useConfigStore((s) => s.config.uiStyle);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => focusFirstInScope(), 30);
-    }
+    if (!open) return;
+    const id = setTimeout(() => focusFirstInScope(), 30);
+    return () => clearTimeout(id);
   }, [open]);
 
   const rows: { group: string; items: { label: string; keys: string }[] }[] = [
